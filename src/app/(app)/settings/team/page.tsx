@@ -90,8 +90,10 @@ export default async function TeamPage() {
           <ul className="divide-y divide-line">
             {[...openInvites, ...expiredInvites].map((i) => {
               const expired = new Date(i.expires_at) <= new Date();
+              // Keyed by email (one pending invite per email): Resend replaces the
+              // row with a new id, and the new link must stay on screen.
               return (
-                <li key={i.id} className="flex flex-col gap-2 px-6 py-3 sm:flex-row sm:items-center">
+                <li key={i.email} className="flex flex-col gap-2 px-6 py-3 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-ink">{i.email}</p>
                     <p className="text-xs text-ink-muted">
