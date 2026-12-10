@@ -1,4 +1,4 @@
-import { Building2, LayoutDashboard, Users, type LucideIcon } from "lucide-react";
+import { Building2, Contact, LayoutDashboard, Package, Users, type LucideIcon } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; permission?: Permission };
@@ -12,6 +12,13 @@ export type NavGroup = { label: string; items: NavItem[] };
 export const NAV: NavGroup[] = [
   { label: "Overview", items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
   {
+    label: "Sales",
+    items: [
+      { href: "/customers", label: "Customers", icon: Contact },
+      { href: "/products", label: "Products", icon: Package, permission: "catalogue.view" },
+    ],
+  },
+  {
     label: "Settings",
     items: [
       { href: "/settings/organization", label: "Business profile", icon: Building2, permission: "org.update" },
@@ -22,6 +29,11 @@ export const NAV: NavGroup[] = [
 
 export const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
+  customers: "Customers",
+  products: "Products",
+  categories: "Categories",
+  new: "New",
+  edit: "Edit",
   settings: "Settings",
   organization: "Business profile",
   team: "Team",

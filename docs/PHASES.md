@@ -25,6 +25,16 @@
 - Rate limiting on sign-up, sign-in, password reset, verification resend, invitations and organization creation.
 - Tests: 47 (34 database security tests, 13 unit tests).
 
-## Phase 3: next
+## Phase 3: Dashboard, customers, catalogue (done)
 
-Live dashboard with date filters, customer management, product catalogue (categories, variants, images, attributes), global search.
+- Dashboard: date filter (today, last 7 and 30 days, this month, this year, custom), money tiles (quoted, accepted, converted revenue, outstanding, conversion rate) and count tiles (total, drafts, pending approval, sent, accepted, rejected, expiring), payments-per-month chart, status breakdown, recent quotations, pending follow-ups and expiring quotes, top customers and products, recent activity. Everything is computed from rows under RLS, so a sales executive's dashboard shows their own work. Dates follow India time.
+- Customers: list with search, status, type and owner filters, pagination; create, edit, archive and restore; billing and shipping address with GSTIN state check; detail page with overview, quotation history, payment history and activity timeline. Sales executives only see and create customers assigned to them.
+- Products and services: categories and subcategories (two levels), SKU (unique per business), HSN/SAC, unit, cost and selling price, GST rate, active and optional flags, kind (product, service, charge for installation or delivery), up to 10 images (content-checked, private storage, signed URLs), free-form attributes and variants with their own prices. Plan product limits enforced.
+- Sidebar now has Customers and Products.
+- Database changes: none (Phase 1 schema already covers these modules).
+- Live database updates: `.github/workflows/db-migrations.yml` applies new migrations to Supabase when main changes (checks only, on pull requests).
+- Tests: 65 (40 database security tests, 25 unit tests).
+
+## Phase 4: next
+
+Pricing engine, quotation builder, numbering, versions, PDF.
