@@ -19,11 +19,13 @@ SB=(npx --yes supabase@3 --agent no)
 
 if [[ -n "${DB_URL:-}" ]]; then
   TARGET=(--remote="$DB_URL")
+  QTARGET=("${TARGET[@]}")
 else
   : "${SUPABASE_PROJECT_ID:?SUPABASE_PROJECT_ID secret is missing}"
   : "${SUPABASE_ACCESS_TOKEN:?SUPABASE_ACCESS_TOKEN secret is missing}"
   : "${SUPABASE_DB_PASSWORD:?SUPABASE_DB_PASSWORD secret is missing}"
   TARGET=(--remote="$SUPABASE_PROJECT_ID" --password "$SUPABASE_DB_PASSWORD")
+  QTARGET=(--remote="$SUPABASE_PROJECT_ID") # db query goes through the Management API (access token)
 fi
 
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const i=s.search(/[[{]/);const j=JSON.parse(s.slice(i));console.log(eval(process.argv[1]))})' "$1"; }
@@ -37,7 +39,7 @@ list=$("${SB[@]}" migration list "${TARGET[@]}" --output-format json 2>"$ERR") |
 applied=$(echo "$list" | json 'j.migrations.filter(m=>m.remote).length')
 pending=$(echo "$list" | json 'j.migrations.filter(m=>m.local&&!m.remote).map(m=>m.local).join(" ")')
 remote_only=$(echo "$list" | json 'j.migrations.filter(m=>m.remote&&!m.local).map(m=>m.remote).join(" ")')
-q=$("${SB[@]}" db query --read-only "${TARGET[@]}" --output-format json "select to_regclass('public.organizations') is not null as ok" 2>"$ERR") || fail "Read-only schema check failed"
+q=$("${SB[@]}" db query --read-only "${QTARGET[@]}" --output-format json "select to_regclass('public.organizations') is not null as ok" 2>"$ERR") || fail "Read-only schema check failed"
 has_schema=$(echo "$q" | json '(Array.isArray(j)?j:j.rows)[0].ok')
 
 echo "Connected. Schema present: $has_schema. Migrations recorded: $applied."
