@@ -67,3 +67,6 @@ export const nowIso = (): string => new Date().toISOString();
 
 /** datetime-local value for tomorrow at `hhmm` in India time. */
 export const tomorrowAt = (hhmm = "11:00"): string => `${localDate(new Date(Date.now() + 86400000))}T${hhmm}`;
+
+/** Today's date (YYYY-MM-DD) in India time. */
+export const todayLocal = (): string => localDate(new Date());

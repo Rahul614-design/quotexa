@@ -7,6 +7,7 @@ const LABELS: Record<string, Record<string, string>> = {
     approved: "Quotation approved", rejected_internal: "Approval rejected", sent: "Quotation sent", viewed: "Viewed by customer",
     accepted: "Accepted by customer", rejected: "Rejected by customer", cancelled: "Quotation cancelled", expired: "Quotation expired",
     comment: "Customer commented", change_request: "Customer requested changes", deleted: "Draft deleted", link_created: "New customer link created", link_revoked: "Customer link turned off", approval_step: "Approval level passed",
+    payment_recorded: "Payment recorded", payment_voided: "Payment voided", payment_link_created: "Payment link created", payment_link_cancelled: "Payment link cancelled", payment_received_online: "Online payment received",
   },
   payment: { recorded: "Payment recorded", voided: "Payment voided", link_created: "Payment link created", captured: "Online payment received" },
   follow_up: { created: "Follow-up scheduled", completed: "Follow-up completed", updated: "Follow-up updated", cancelled: "Follow-up cancelled" },

@@ -22,6 +22,15 @@ export const serverEnv = {
   get emailFrom() {
     return process.env.EMAIL_FROM ?? "Quotexa <no-reply@quotexa.app>";
   },
+  get razorpayKeyId() {
+    return process.env.RAZORPAY_KEY_ID;
+  },
+  get razorpayKeySecret() {
+    return process.env.RAZORPAY_KEY_SECRET;
+  },
+  get razorpayWebhookSecret() {
+    return process.env.RAZORPAY_WEBHOOK_SECRET;
+  },
   get isProduction() {
     return process.env.NODE_ENV === "production";
   },

@@ -63,6 +63,17 @@
 - Tests: 105 (59 database, 46 unit), including 12 for approvals and the portal.
 - Configuration: add `CRON_SECRET` (any long random text) in Vercel > Settings > Environment Variables (Production) so the daily job can run. Email needs `RESEND_API_KEY` and `EMAIL_FROM`.
 
-## Phase 6: next
+## Phase 6: Payments, Razorpay payment links, reports (done)
 
-Payments, Razorpay payment links, reports.
+- Record payments on a quotation (UPI, bank transfer, cash, cheque, card, other) with date, reference and notes. Partial payments and advances (paid before the customer accepts) are supported. The database checks every amount against the balance due, so nobody can record more than is owed.
+- Automatic receipt numbers (RCPT/2026-27/0001) and a receipt PDF with amount in words, received to date and balance due. Void a payment with a reason; the receipt stays on record marked VOID.
+- Razorpay payment links (only when the Razorpay keys are set): ask for an advance or the full balance, copy or WhatsApp the link. When the customer pays, Razorpay's signed webhook records the payment, makes the receipt and notifies the quotation owner. Open links reserve their amount; they can be cancelled. Card details never reach Quotexa.
+- Payments page: everything received in a date range, by mode and status, with totals and receipts.
+- Reports page with CSV download per section: monthly quoted, accepted and received (chart and table), conversion rate, revenue by customer, outstanding payments, pending and expired quotations, discount analysis. Business plan adds revenue and profit by product and the sales team table (conversion, average discount, profit per salesperson). Sales executives see only their own figures.
+- Database changes: migration `20261212000100_payments_reports.sql` adds receipt numbering columns to organization settings and the payment link URL to payments, plus service-role-only functions `record_payment`, `void_payment`, `check_link_amount`, `add_payment_link`, `capture_link_payment`, `close_payment_link` and `sales_report`.
+- Tests: 117 in total, including 8 for payments and reports, webhook signatures and CSV safety.
+- Configuration for online payments (optional): in Vercel add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. In Razorpay Dashboard > Webhooks add `https://quotexa.in/api/webhooks/razorpay` with the same secret and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`.
+
+## Phase 7: next
+
+Subscription billing and the super admin panel.
