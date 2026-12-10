@@ -8,8 +8,11 @@ import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { changeQuotationStatus, deleteDraftQuotation, duplicateQuotation } from "@/server/actions/quotations";
+import { RevokeLinks, SendQuotation, SubmitForApproval } from "./share-panel";
 
-export function QuotationActions({ id, status, canEdit, canCreate, approvalPending }: { id: string; status: string; canEdit: boolean; canCreate: boolean; approvalPending: boolean }) {
+export function QuotationActions({ id, status, canEdit, canCreate, approvalPending, hasRules, hasEmail, emailReady, hasLink }: {
+  id: string; status: string; canEdit: boolean; canCreate: boolean; approvalPending: boolean; hasRules: boolean; hasEmail: boolean; emailReady: boolean; hasLink: boolean;
+}) {
   const [dupState, dup] = useActionState(duplicateQuotation, null);
   const editable = ["draft", "pending_approval", "approved", "sent", "viewed"].includes(status);
   const open = ["sent", "viewed", "approved"].includes(status);
@@ -24,10 +27,10 @@ export function QuotationActions({ id, status, canEdit, canCreate, approvalPendi
             <SubmitButton size="sm" variant="secondary" pendingLabel="Copying…"><Copy className="size-4" /> Duplicate</SubmitButton>
           </form>
         )}
-        {canEdit && (status === "draft" || status === "approved") && !approvalPending && (
-          <ConfirmAction action={changeQuotationStatus} fields={{ id, to: "sent" }} label="Mark as sent" variant="primary" confirmVariant="primary" confirmLabel="Mark as sent"
-            title="Mark this quotation as sent?" description="Use this after you've shared the PDF with the customer. A copy of this version is kept in the history." />
-        )}
+        {canEdit && status === "draft" && hasRules && !approvalPending && <SubmitForApproval id={id} />}
+        {canEdit && (status === "draft" || status === "approved") && !approvalPending && <SendQuotation id={id} label="Send" hasEmail={hasEmail} emailReady={emailReady} />}
+        {canEdit && (status === "sent" || status === "viewed") && <SendQuotation id={id} label="Send again" hasEmail={hasEmail} emailReady={emailReady} />}
+        {canEdit && hasLink && <RevokeLinks id={id} />}
         {canEdit && open && (
           <>
             <ConfirmAction action={changeQuotationStatus} fields={{ id, to: "accepted" }} label="Customer accepted" confirmVariant="primary" confirmLabel="Mark accepted"

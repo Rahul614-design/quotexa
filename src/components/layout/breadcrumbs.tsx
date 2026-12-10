@@ -13,7 +13,7 @@ export function Breadcrumbs() {
       <ol className="flex items-center gap-1 truncate text-sm">
         {segments.map((seg, i) => {
           const href = "/" + segments.slice(0, i + 1).join("/");
-          const label = ROUTE_LABELS[seg] ?? decodeURIComponent(seg);
+          const label = ROUTE_LABELS[seg] ?? (/^[0-9a-f-]{36}$/.test(seg) ? "Details" : decodeURIComponent(seg));
           const last = i === segments.length - 1;
           const linkable = !last && seg !== "settings";
           return (

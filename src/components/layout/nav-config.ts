@@ -1,4 +1,4 @@
-import { Building2, Contact, FileText, LayoutDashboard, Package, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { Building2, CalendarClock, Contact, FileText, LayoutDashboard, Package, Percent, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; permission?: Permission };
@@ -15,6 +15,8 @@ export const NAV: NavGroup[] = [
     label: "Sales",
     items: [
       { href: "/quotations", label: "Quotations", icon: FileText },
+      { href: "/approvals", label: "Approvals", icon: ShieldCheck, permission: "quotations.approve" },
+      { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
       { href: "/customers", label: "Customers", icon: Contact },
       { href: "/products", label: "Products", icon: Package, permission: "catalogue.view" },
     ],
@@ -24,6 +26,8 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/settings/organization", label: "Business profile", icon: Building2, permission: "org.update" },
       { href: "/settings/quotations", label: "Quotation settings", icon: SlidersHorizontal, permission: "org.update" },
+      { href: "/settings/pricing", label: "Pricing rules", icon: Percent, permission: "pricing_rules.manage" },
+      { href: "/settings/approvals", label: "Approval rules", icon: ShieldCheck, permission: "approval_rules.manage" },
       { href: "/settings/team", label: "Team", icon: Users, permission: "team.view" },
     ],
   },
@@ -33,6 +37,9 @@ export const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
   customers: "Customers",
   quotations: "Quotations",
+  approvals: "Approvals",
+  "follow-ups": "Follow-ups",
+  pricing: "Pricing rules",
   products: "Products",
   categories: "Categories",
   new: "New",

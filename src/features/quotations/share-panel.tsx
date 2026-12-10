@@ -1,0 +1,64 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { Check, Copy, Send, ShieldCheck } from "lucide-react";
+import { ConfirmAction } from "@/components/forms/confirm-action";
+import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { submitForApproval } from "@/server/actions/approvals";
+import { revokeQuotationLinks, shareQuotation } from "@/server/actions/sharing";
+
+export function SubmitForApproval({ id }: { id: string }) {
+  const [state, action] = useActionState(submitForApproval, null);
+  return (
+    <form action={action} className="flex flex-col items-end gap-2">
+      <input type="hidden" name="id" value={id} />
+      <SubmitButton size="sm" variant="secondary" pendingLabel="Submitting…"><ShieldCheck className="size-4" /> Submit for approval</SubmitButton>
+      {state && <FormMessage state={state} />}
+    </form>
+  );
+}
+
+export function SendQuotation({ id, label, hasEmail, emailReady }: { id: string; label: string; hasEmail: boolean; emailReady: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [state, action] = useActionState(shareQuotation, null);
+  const [copied, setCopied] = useState(false);
+  const data = state?.ok ? state.data : null;
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm"><Send className="size-4" /> {label}</Button></DialogTrigger>
+      <DialogContent title={data ? "Quotation sent" : "Send to customer"} description={data ? "Share this link with your customer. Only the newest link works." : "The customer gets a private link to view, download, accept or ask for changes. No login needed."}>
+        {!data ? (
+          <form action={action} className="grid gap-4">
+            <input type="hidden" name="id" value={id} />
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="email" defaultChecked={hasEmail && emailReady} disabled={!hasEmail || !emailReady} className="mt-0.5 size-4 accent-brand-600" />
+              <span>Email the link to the customer{!hasEmail ? " (no email address on file)" : !emailReady ? " (email is not set up yet)" : ""}</span>
+            </label>
+            {state && !state.ok && <FormMessage state={state} />}
+            <div className="flex justify-end"><SubmitButton pendingLabel="Sending…">Create link and send</SubmitButton></div>
+          </form>
+        ) : (
+          <div className="grid gap-3">
+            {data.emailed && <p className="text-sm text-emerald-700">Emailed to the customer.</p>}
+            {data.emailNote && <p className="text-sm text-amber-700">{data.emailNote}</p>}
+            <div className="flex gap-2">
+              <input readOnly value={data.url} className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 font-mono text-xs" aria-label="Customer link" onFocus={(e) => e.target.select()} />
+              <Button type="button" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(data.url); setCopied(true); }}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</Button>
+            </div>
+            <Button asChild variant="secondary">
+              <a href={`https://wa.me/${data.phone ?? ""}?text=${encodeURIComponent(data.whatsappText)}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RevokeLinks({ id }: { id: string }) {
+  return (
+    <ConfirmAction action={revokeQuotationLinks} fields={{ id }} label="Turn off link" variant="ghost" confirmLabel="Turn off" title="Turn off the customer link?" description="The customer will no longer be able to open this quotation. Sending again creates a new link." />
+  );
+}

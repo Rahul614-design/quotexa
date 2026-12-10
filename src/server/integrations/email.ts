@@ -51,3 +51,6 @@ export function emailLayout(opts: { heading: string; paragraphs: string[]; cta?:
   const text = [opts.heading, "", ...opts.paragraphs, ...(opts.cta ? ["", `${opts.cta.label}: ${opts.cta.url}`] : [])].join("\n");
   return { html, text };
 }
+
+/** Optional emails (notifications, reminders) are skipped when email isn't set up. */
+export const isEmailConfigured = () => Boolean(serverEnv.resendApiKey);

@@ -61,3 +61,9 @@ export const formatDateTime = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
 
 export { addDays };
+
+/** Current time as an ISO string (helper so server components stay pure). */
+export const nowIso = (): string => new Date().toISOString();
+
+/** datetime-local value for tomorrow at `hhmm` in India time. */
+export const tomorrowAt = (hhmm = "11:00"): string => `${localDate(new Date(Date.now() + 86400000))}T${hhmm}`;

@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { activityLabel } from "@/lib/activity-labels";
-import { formatDate } from "@/lib/dates";
+import { formatDate, tomorrowAt } from "@/lib/dates";
+import { NewFollowUp } from "@/features/follow-ups/follow-up-ui";
 import { stateName } from "@/lib/india";
 import { D, formatINR, sum } from "@/lib/money";
 import { PAYMENT_MODE_LABELS } from "@/lib/status";
@@ -73,6 +74,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         description={[c.company_name ? c.name : null, c.type === "business" ? "Business" : "Individual"].filter(Boolean).join(" · ")}
         actions={
           <>
+            {!c.deleted_at && <NewFollowUp customerId={c.id} defaultDue={tomorrowAt()} />}
             {!c.deleted_at && c.status === "active" && <Button asChild size="sm"><Link href={`/quotations/new?customer=${c.id}`}><FilePlus2 className="size-4" /> New quotation</Link></Button>}
             <ConfirmAction
               action={setCustomerArchived as never}
