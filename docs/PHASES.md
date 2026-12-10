@@ -4,7 +4,7 @@
 
 - Next.js 16 app with TypeScript, Tailwind CSS 4, Inter (self-hosted), Radix/shadcn-style components.
 - Design system: Deep Navy `#0B1B3F`, Electric Blue `#2563EB`, white surfaces on Soft Grey `#F4F6FA`; buttons, inputs, selects, cards, badges, alerts, skeletons, empty states, dropdown menus.
-- Database: 28 tables for every module in the spec, with UUID keys, timestamps, soft deletion, constraints, indexes and RLS (migrations `20261210000100` to `20261210000700`).
+- Database: 32 tables for every module in the spec, with UUID keys, timestamps, soft deletion, constraints, indexes and RLS (migrations `20261210000100` to `20261210000700`).
 - Composite foreign keys so rows can only reference rows of the same organization.
 - Append-only audit log, approval history, quotation versions and portal responses.
 - Plans, limits and features stored as data (`subscription_plans`), seeded with Starter, Professional (default 14-day trial) and Business. Prices are placeholders.
