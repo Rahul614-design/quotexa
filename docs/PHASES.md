@@ -35,6 +35,20 @@
 - Live database updates: `.github/workflows/db-migrations.yml` applies new migrations to Supabase when main changes (checks only, on pull requests).
 - Tests: 65 (40 database security tests, 25 unit tests).
 
-## Phase 4: next
+## Phase 4: Pricing, quotations, PDF (done)
 
-Pricing engine, quotation builder, numbering, versions, PDF.
+- Pricing engine (`src/lib/pricing/engine.ts`): pure, decimal-only, tested. Order: list price (GST removed first if prices include tax), pricing rules (best exclusive rule plus stackable rules; quantity breaks, customer, category and product rules with date windows), manual line discount, quote-level discount spread across lines to the paisa, then GST per line (CGST+SGST within the state, IGST across states). Optional lines are priced but not totalled. Charges (installation, delivery, packaging) are taxed. Gross profit, margin, effective discount and minimum-margin warnings.
+- The server reloads catalogue prices, cost and GST for every catalogue line on each save and preview; only custom lines carry typed prices.
+- Quotation builder: customer, title, dates, place of supply, owner, items from the catalogue (with variants) or custom, quantities, line and quote discounts, charges, terms, notes, internal notes, live server-priced totals.
+- Quotations list (search, status and owner filters, pagination) and detail page (items, totals, profit, terms, activity, version history).
+- Automatic numbering with a configurable format (`{prefix} {fy} {yyyy} {mm} {seq}`), optional manual numbers, next number can be moved forward.
+- Edit, duplicate (re-priced from today's catalogue), delete draft, mark as sent, customer accepted / rejected (with reason), cancel. Accepted, rejected, expired and cancelled quotations cannot be edited. Editing a sent quotation keeps the old version and starts the next version as a draft. Stale saves are rejected (optimistic locking).
+- PDF: A4, logo, business and customer details, GSTIN, HSN/SAC, discounts, CGST/SGST or IGST, charges, round off, amount in words (lakh/crore), optional items, terms, payment terms, signature block, page numbers, brand colour. Any saved version can be downloaded.
+- Quotation settings page: numbering, validity, default terms, tax-inclusive prices, round off, minimum margin, PDF colour (Professional plan), signature label.
+- Plan limit: quotations per month (counted when created; deleting drafts does not give quota back).
+- Database changes: migration `20261211000100_quotation_functions.sql` adds `save_quotation()` and `transition_quotation()` (service role only, one transaction each) and helpers. No table changes.
+- Tests: 93 (47 database, 46 unit), including 19 pricing tests and PDF rendering.
+
+## Phase 5: next
+
+Approval workflows, customer portal, follow-ups.

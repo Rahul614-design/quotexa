@@ -10,6 +10,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // PDF rendering runs in Node with its own font loading; keep it out of the bundle.
+  serverExternalPackages: ["@react-pdf/renderer"],
+  // PDF fonts are read from disk at runtime, so ship them with the functions.
+  outputFileTracingIncludes: { "/**": ["./assets/fonts/**"] },
   experimental: {
     serverActions: {
       // Logo and product image uploads go through server actions.

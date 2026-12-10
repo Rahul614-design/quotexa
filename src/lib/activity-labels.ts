@@ -12,7 +12,7 @@ const LABELS: Record<string, Record<string, string>> = {
   follow_up: { created: "Follow-up scheduled", completed: "Follow-up completed", updated: "Follow-up updated", cancelled: "Follow-up cancelled" },
   member: { joined: "Joined the team", role_changed: "Role changed", disabled: "Access removed", enabled: "Access restored" },
   invitation: { invited: "Invitation sent", revoked: "Invitation revoked" },
-  organization: { created: "Organization created", logo_updated: "Logo updated", onboarding_completed: "Setup completed" },
+  organization: { created: "Organization created", logo_updated: "Logo updated", onboarding_completed: "Setup completed", settings_updated: "Settings updated" },
 };
 
 export function activityLabel(entityType: string, action: string): string {
