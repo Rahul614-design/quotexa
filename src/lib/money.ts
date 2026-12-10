@@ -26,3 +26,35 @@ export const formatINR = (v: DecimalInput) => inrFormatter.format(D(v).toNumber(
 export const formatINRCompact = (v: DecimalInput) => inrCompact.format(D(v).toNumber());
 export const formatQty = (v: DecimalInput) => numberFormatter.format(D(v).toNumber());
 export const formatPercent = (v: DecimalInput, dp = 1) => `${D(v).toDecimalPlaces(dp).toString()}%`;
+
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+function below1000(n: number): string {
+  const h = Math.floor(n / 100);
+  const r = n % 100;
+  const rest = r < 20 ? ONES[r] : `${TENS[Math.floor(r / 10)]}${r % 10 ? ` ${ONES[r % 10]}` : ""}`;
+  return [h ? `${ONES[h]} Hundred` : "", rest].filter(Boolean).join(" ");
+}
+/** Indian-system words for an integer: 1,25,000 -> "One Lakh Twenty Five Thousand". */
+function indianWords(n: number): string {
+  if (n === 0) return "Zero";
+  const parts: string[] = [];
+  const crore = Math.floor(n / 1e7);
+  if (crore) parts.push(`${indianWords(crore)} Crore`);
+  n %= 1e7;
+  const lakh = Math.floor(n / 1e5);
+  if (lakh) parts.push(`${below1000(lakh)} Lakh`);
+  n %= 1e5;
+  const thousand = Math.floor(n / 1000);
+  if (thousand) parts.push(`${below1000(thousand)} Thousand`);
+  n %= 1000;
+  if (n) parts.push(below1000(n));
+  return parts.join(" ");
+}
+/** "Rupees One Thousand One Hundred Eighty and Fifty Paise Only" for invoices and PDFs. */
+export function amountInWordsINR(v: DecimalInput): string {
+  const amount = D(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  const rupees = amount.floor().toNumber();
+  const paise = amount.minus(amount.floor()).times(100).round().toNumber();
+  return `Rupees ${indianWords(rupees)}${paise ? ` and ${below1000(paise)} Paise` : ""} Only`;
+}

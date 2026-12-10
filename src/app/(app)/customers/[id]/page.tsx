@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Pencil } from "lucide-react";
+import { FilePlus2, Pencil } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { ConfirmAction } from "@/components/forms/confirm-action";
 import { QuotationStatusBadge } from "@/components/feedback/status-badge";
@@ -73,6 +73,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         description={[c.company_name ? c.name : null, c.type === "business" ? "Business" : "Individual"].filter(Boolean).join(" · ")}
         actions={
           <>
+            {!c.deleted_at && c.status === "active" && <Button asChild size="sm"><Link href={`/quotations/new?customer=${c.id}`}><FilePlus2 className="size-4" /> New quotation</Link></Button>}
             <ConfirmAction
               action={setCustomerArchived as never}
               fields={{ id: c.id, archived: c.deleted_at ? "false" : "true" }}
