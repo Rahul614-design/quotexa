@@ -7,7 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
  *   2. Sends signed-out visitors away from private pages (an optimistic check;
  *      every page and action re-checks on the server).
  */
-const PUBLIC_PREFIXES = ["/login", "/signup", "/forgot-password", "/verify-email", "/auth", "/invite", "/q/"];
+const PUBLIC_PREFIXES = ["/login", "/signup", "/forgot-password", "/verify-email", "/auth", "/invite", "/q/", "/payment-complete"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });

@@ -31,3 +31,13 @@ describe("quotation PDF", () => {
     expect(pdfFileName('a"b\\c')).toBe("Quotation-a-b-c.pdf");
   });
 });
+
+describe("receipt PDF", () => {
+  it("renders an advance receipt", async () => {
+    const { renderReceiptPdf, receiptFileName } = await import("@/server/pdf/receipt-pdf");
+    const pdf = await renderReceiptPdf({ ...sample, payment: { receipt_number: "RCPT/2026-27/0001", amount: "50000.00", paid_at: "2026-12-10T06:30:00Z", mode: "upi", reference: "UTR 4421", is_advance: true, notes: null, status: "captured" }, paidToDate: "50000.00" });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    if (process.env.RECEIPT_SAMPLE_OUT) writeFileSync(process.env.RECEIPT_SAMPLE_OUT, pdf);
+    expect(receiptFileName("RCPT/2026-27/0001")).toBe("Receipt-RCPT-2026-27-0001.pdf");
+  }, 30000);
+});

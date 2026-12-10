@@ -11,13 +11,16 @@ import { ApprovalButtons } from "@/features/approvals/decision";
 import { CompleteFollowUp, NewFollowUp } from "@/features/follow-ups/follow-up-ui";
 import { QuotationActions } from "@/features/quotations/actions-bar";
 import { activityLabel } from "@/lib/activity-labels";
-import { formatDate, formatDateTime, nowIso, tomorrowAt } from "@/lib/dates";
+import { formatDate, formatDateTime, nowIso, todayLocal, tomorrowAt } from "@/lib/dates";
 import { stateName } from "@/lib/india";
-import { formatINR, formatPercent, formatQty } from "@/lib/money";
+import { D, formatINR, formatPercent, formatQty, sum } from "@/lib/money";
+import { PAYMENT_MODE_LABELS } from "@/lib/validation/payment";
 import { can, ROLE_LABELS, type OrgRole } from "@/lib/permissions";
 import { requireOrg } from "@/server/auth/session";
 import { createClient } from "@/server/db/server";
 import { isEmailConfigured } from "@/server/integrations/email";
+import { isRazorpayConfigured } from "@/server/integrations/razorpay";
+import { PaymentLinkButton, RecordPayment, VoidPayment } from "@/features/payments/payment-ui";
 import { listActiveMembers } from "@/server/services/members";
 
 export const metadata: Metadata = { title: "Quotation" };
@@ -37,13 +40,14 @@ export default async function QuotationPage({ params, searchParams }: { params: 
     listActiveMembers(org),
   ]);
   if (!q) notFound();
-  const [approvals, history, links, responses, followUps, rulesCount] = await Promise.all([
+  const [approvals, history, links, responses, followUps, rulesCount, payments] = await Promise.all([
     supabase.from("approval_requests").select("id, level, approver_role, status, rule_snapshot, decided_by, decided_at, comment, quotation_version").eq("organization_id", org).eq("quotation_id", id).order("quotation_version", { ascending: false }).order("level"),
     supabase.from("approval_history").select("id, action, actor_id, comment, created_at").eq("organization_id", org).eq("quotation_id", id).order("created_at", { ascending: false }).limit(30),
     supabase.from("customer_portal_tokens").select("id, created_at, expires_at, revoked_at, view_count, last_viewed_at").eq("organization_id", org).eq("quotation_id", id).is("revoked_at", null).gt("expires_at", nowIso()),
     supabase.from("portal_responses").select("id, action, message, signer_name, created_at").eq("organization_id", org).eq("quotation_id", id).in("action", ["comment", "change_request", "accepted", "rejected"]).order("created_at", { ascending: false }),
     supabase.from("follow_ups").select("id, type, due_at, notes, status, assigned_to, outcome").eq("organization_id", org).eq("quotation_id", id).order("due_at", { ascending: false }),
     supabase.from("approval_rules").select("id", { count: "exact", head: true }).eq("organization_id", org).eq("is_active", true),
+    supabase.from("payments").select("id, amount, paid_at, mode, reference, status, receipt_number, is_advance, razorpay_payment_link_url, void_reason").eq("organization_id", org).eq("quotation_id", id).order("created_at", { ascending: false }),
   ]);
   const names = new Map(members.map((m) => [m.id, m.name]));
   const c = q.customer as { id: string; name: string; company_name: string | null; email: string | null; phone: string | null; gstin: string | null } | null;
@@ -56,6 +60,12 @@ export default async function QuotationPage({ params, searchParams }: { params: 
     ((r.rule_snapshot as { mode?: string }).mode === "parallel" || r.level === minPending);
   const link = (links.data ?? [])[0];
   const tomorrow = tomorrowAt();
+  const pays = payments.data ?? [];
+  const paid = sum(pays.filter((p) => p.status === "captured").map((p) => p.amount));
+  const balance = D(q.grand_total).minus(paid);
+  const openLinks = sum(pays.filter((p) => p.status === "pending").map((p) => p.amount));
+  const payable = ["approved", "sent", "viewed", "accepted"].includes(q.status);
+  const canPay = can(membership.role, "payments.manage");
   const lines = items.data ?? [];
   const included = lines.filter((l) => !l.is_optional);
   const optional = lines.filter((l) => l.is_optional);
@@ -216,6 +226,45 @@ export default async function QuotationPage({ params, searchParams }: { params: 
               {link ? <p className="text-xs text-ink-muted">Customer link active · opened {link.view_count} time{link.view_count === 1 ? "" : "s"}{link.last_viewed_at ? `, last ${formatDateTime(link.last_viewed_at)}` : ""}</p> : (q.status === "sent" || q.status === "viewed") && <p className="text-xs text-ink-muted">No active customer link. Use “Send again” to create one.</p>}
             </CardContent>
           </Card>
+          {(payable || pays.length > 0) && (
+            <Card>
+              <CardHeader><CardTitle>Payments</CardTitle></CardHeader>
+              <CardContent className="grid gap-3 text-sm">
+                <div className="grid gap-1.5">
+                  {row("Total", formatINR(q.grand_total))}
+                  {row("Received", formatINR(paid.toFixed(2)))}
+                  {openLinks.gt(0) && row("Open payment links", formatINR(openLinks.toFixed(2)))}
+                  <div className="flex justify-between gap-4 font-semibold text-navy-900"><span>Balance due</span><span className="tabular">{formatINR(balance.toFixed(2))}</span></div>
+                </div>
+                {canPay && payable && balance.gt(0) && (
+                  <div className="flex flex-wrap gap-2">
+                    <RecordPayment quotationId={q.id} balance={balance.toFixed(2)} today={todayLocal()} />
+                    {isRazorpayConfigured() && balance.minus(openLinks).gt(0) && <PaymentLinkButton quotationId={q.id} balance={balance.minus(openLinks).toFixed(2)} />}
+                  </div>
+                )}
+                {pays.length > 0 && (
+                  <ul className="grid gap-2 border-t border-line pt-3">
+                    {pays.map((p) => (
+                      <li key={p.id} className="flex items-start justify-between gap-2">
+                        <div className={p.status === "void" || p.status === "failed" ? "text-ink-subtle line-through" : ""}>
+                          <p className="tabular font-medium">{formatINR(p.amount)} <span className="font-normal text-ink-muted">· {PAYMENT_MODE_LABELS[p.mode] ?? p.mode}</span></p>
+                          <p className="text-xs text-ink-muted">
+                            {p.status === "pending" ? "Link sent, not paid yet" : p.status === "failed" ? `Link ${p.void_reason ?? "closed"}` : `${formatDate(p.paid_at)} · ${p.receipt_number ?? ""}${p.is_advance ? " · advance" : ""}`}
+                            {p.reference ? ` · ${p.reference}` : ""}{p.status === "void" && p.void_reason ? ` · void: ${p.void_reason}` : ""}
+                          </p>
+                          {p.status === "pending" && p.razorpay_payment_link_url && <a href={p.razorpay_payment_link_url} target="_blank" rel="noopener noreferrer" className="text-xs text-brand-600 hover:underline">{p.razorpay_payment_link_url}</a>}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {p.receipt_number && (p.status === "captured" || p.status === "void") && <a href={`/payments/${p.id}/receipt`} target="_blank" rel="noopener" className="text-xs text-brand-600 hover:underline">Receipt</a>}
+                          {canPay && (p.status === "pending" || (p.status === "captured" && p.mode !== "razorpay")) && <VoidPayment id={p.id} pending={p.status === "pending"} />}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardHeader><CardTitle>Profit (internal)</CardTitle></CardHeader>
             <CardContent className="grid gap-1.5 text-sm">
