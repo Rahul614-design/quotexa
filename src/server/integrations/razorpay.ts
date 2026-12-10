@@ -80,3 +80,23 @@ export function toPaise(amount: string | number): number {
   if (!m) throw new Error(`Invalid amount ${s}`);
   return Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
 }
+
+/**
+ * Subscriptions. Each paid plan needs a Razorpay plan per billing cycle, created in
+ * Razorpay Dashboard > Subscriptions > Plans and pasted into the plan in /admin/plans.
+ */
+export async function createSubscription(input: { razorpayPlanId: string; yearly: boolean; organizationId: string; planId: string }) {
+  return razorpayRequest<{ id: string; short_url: string; status: string }>("/subscriptions", {
+    method: "POST",
+    body: {
+      plan_id: input.razorpayPlanId,
+      total_count: input.yearly ? 10 : 120,
+      customer_notify: 1,
+      notes: { organization_id: input.organizationId, plan_id: input.planId },
+    },
+  });
+}
+
+export async function cancelSubscription(id: string, atCycleEnd = true) {
+  return razorpayRequest<{ id: string; status: string }>(`/subscriptions/${encodeURIComponent(id)}/cancel`, { method: "POST", body: { cancel_at_cycle_end: atCycleEnd ? 1 : 0 } });
+}

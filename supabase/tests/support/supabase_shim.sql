@@ -55,6 +55,7 @@ create table if not exists storage.objects (
   bucket_id text references storage.buckets(id),
   name text,
   owner uuid,
+  metadata jsonb,
   created_at timestamptz default now()
 );
 alter table storage.objects enable row level security;
