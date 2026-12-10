@@ -41,13 +41,24 @@ export async function createInvitation(inviter: Inviter, email: string, role: Or
     throw fromDbError(error, "We couldn't create the invitation.");
   }
 
-  await sendInvitationEmail({ email, role, token, inviterName: inviter.fullName, organizationName: inviter.organizationName });
-  await logActivity({ organizationId: inviter.organizationId, actorId: inviter.userId, entityType: "invitation", entityId: data.id, action: "invited", metadata: { email, role } });
-  return data.id as string;
+  const url = inviteUrl(token);
+  let emailed = true;
+  try {
+    await sendInvitationEmail({ email, role, url, inviterName: inviter.fullName, organizationName: inviter.organizationName });
+  } catch (err) {
+    // The invitation is saved either way. If email isn't working, the inviter
+    // gets the link to share themselves instead of a dead end.
+    console.error("[invitation-email-failed]", err);
+    emailed = false;
+  }
+  await logActivity({ organizationId: inviter.organizationId, actorId: inviter.userId, entityType: "invitation", entityId: data.id, action: "invited", metadata: { email, role, emailed } });
+  return { id: data.id as string, url, emailed };
 }
 
-export async function sendInvitationEmail(opts: { email: string; role: OrgRole; token: string; inviterName: string; organizationName: string }) {
-  const url = `${publicEnv.siteUrl}/invite/${opts.token}`;
+export const inviteUrl = (token: string) => `${publicEnv.siteUrl}/invite/${token}`;
+
+export async function sendInvitationEmail(opts: { email: string; role: OrgRole; url: string; inviterName: string; organizationName: string }) {
+  const { url } = opts;
   const { html, text } = emailLayout({
     heading: `Join ${opts.organizationName} on Quotexa`,
     paragraphs: [

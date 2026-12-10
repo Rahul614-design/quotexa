@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Menu, X } from "lucide-react";
 import { can, type OrgRole } from "@/lib/permissions";
@@ -64,7 +65,13 @@ export function MobileNav({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: R
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Stop the page behind the drawer from scrolling while it is open.
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
   }, [open]);
 
   return (
@@ -72,10 +79,12 @@ export function MobileNav({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: R
       <button type="button" className="rounded-lg p-2 text-ink-muted hover:bg-canvas lg:hidden" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
         <Menu className="size-5" />
       </button>
-      {open && (
+      {/* Rendered into <body>: the header's backdrop blur would otherwise trap
+          this fixed-position drawer inside the 56px header bar. */}
+      {open && createPortal(
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <div className="absolute inset-0 bg-navy-950/50" onClick={() => setOpen(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 flex-col gap-6 bg-navy-900 py-5">
+          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-6 overflow-y-auto bg-navy-900 py-5">
             <div className="flex items-center justify-between px-6">
               <Logo inverted />
               <button type="button" className="rounded-lg p-1.5 text-white/70 hover:bg-white/10" aria-label="Close menu" onClick={() => setOpen(false)}>
@@ -85,7 +94,8 @@ export function MobileNav({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: R
             <div className="px-3">{orgSwitcher}</div>
             <NavLinks role={role} onNavigate={() => setOpen(false)} />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

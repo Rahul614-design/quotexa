@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -21,9 +22,18 @@ export function SubmitButton({ children, pendingLabel, ...props }: ButtonProps &
 
 /** Form-level success or error message from a server action. */
 export function FormMessage({ state, className }: { state: FormState<unknown>; className?: string }) {
-  if (!state) return null;
-  if (state.ok) return state.message ? <Alert tone="success" className={className}>{state.message}</Alert> : null;
-  return <Alert tone="error" className={className}>{state.error}</Alert>;
+  const ref = useRef<HTMLDivElement>(null);
+  // On long forms the message sits above the fields, out of view of the
+  // button that was pressed, so bring it into view when it changes.
+  useEffect(() => {
+    if (state) ref.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [state]);
+  if (!state || (state.ok && !state.message)) return null;
+  return (
+    <div ref={ref} className="scroll-mt-20">
+      {state.ok ? <Alert tone="success" className={className}>{state.message}</Alert> : <Alert tone="error" className={className}>{state.error}</Alert>}
+    </div>
+  );
 }
 
 export function fieldError(state: FormState<unknown>, name: string): string | undefined {

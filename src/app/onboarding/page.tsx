@@ -81,7 +81,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const meta = ONBOARDING_STEPS[step - 1];
 
   return (
-    <Shell>
+    <Shell backToDashboard={creatingNew}>
       <nav aria-label="Setup progress" className="mb-6">
         <ol className="flex items-center gap-1.5">
           {ONBOARDING_STEPS.map((s) => {
@@ -138,12 +138,16 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, backToDashboard = false }: { children: React.ReactNode; backToDashboard?: boolean }) {
   return (
     <div className="min-h-dvh bg-canvas">
-      <header className="flex items-center justify-between px-6 py-5">
+      <header className="flex items-center justify-between gap-4 px-4 py-5 sm:px-6">
         <Logo />
-        <form action={signOut}><button className="text-sm text-ink-muted hover:text-ink">Sign out</button></form>
+        <div className="flex items-center gap-4">
+          {/* Someone adding a second business can go back without finishing. */}
+          {backToDashboard && <Link href="/dashboard" className="text-sm text-ink-muted hover:text-ink">Back to dashboard</Link>}
+          <form action={signOut}><button className="text-sm text-ink-muted hover:text-ink">Sign out</button></form>
+        </div>
       </header>
       <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-4 sm:px-6">{children}</main>
     </div>

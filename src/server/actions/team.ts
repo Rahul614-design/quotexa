@@ -15,17 +15,26 @@ import { logActivity } from "@/server/services/activity";
 import { createInvitation, resendInvitation as resendInvitationService } from "@/server/services/invitations";
 import { formToObject, runAction } from "./run";
 
-export async function inviteMember(_prev: FormState, formData: FormData) {
-  return runAction(inviteSchema, formToObject(formData), async (input) => {
+/** When the email could not be sent, `shareUrl` carries the link for the inviter to share. */
+export type InviteResult = { shareUrl: string | null };
+export type InviteFormState = FormState<InviteResult>;
+
+const linkMessage = (email: string) =>
+  `The invitation for ${email} is saved, but the email could not be sent. Copy the link below and send it to them (for example on WhatsApp). It works for 7 days.`;
+
+export async function inviteMember(_prev: InviteFormState, formData: FormData): Promise<InviteFormState> {
+  return runAction<typeof inviteSchema, InviteResult>(inviteSchema, formToObject(formData), async (input) => {
     const { user, membership } = await authorize("team.invite");
     await rateLimit("invite:user", user.id, 50, 86400);
-    await createInvitation(
+    const { url, emailed } = await createInvitation(
       { userId: user.id, fullName: user.fullName, organizationId: membership.organizationId, organizationName: membership.organizationName, role: membership.role },
       input.email,
       input.role as OrgRole,
     );
     revalidatePath("/settings/team");
-    return { ok: true as const, data: undefined, message: `Invitation sent to ${input.email}.` };
+    return emailed
+      ? { ok: true as const, data: { shareUrl: null }, message: `Invitation sent to ${input.email}.` }
+      : { ok: true as const, data: { shareUrl: url }, message: linkMessage(input.email) };
   });
 }
 
@@ -51,16 +60,18 @@ export async function revokeInvitation(_prev: FormState, formData: FormData) {
   });
 }
 
-export async function resendInvitation(_prev: FormState, formData: FormData) {
-  return runAction(idSchema, formToObject(formData), async ({ id }) => {
+export async function resendInvitation(_prev: InviteFormState, formData: FormData): Promise<InviteFormState> {
+  return runAction<typeof idSchema, InviteResult>(idSchema, formToObject(formData), async ({ id }) => {
     const { user, membership } = await authorize("team.invite");
     await rateLimit("invite:user", user.id, 50, 86400);
-    await resendInvitationService(
+    const { url, emailed } = await resendInvitationService(
       { userId: user.id, fullName: user.fullName, organizationId: membership.organizationId, organizationName: membership.organizationName, role: membership.role },
       id,
     );
     revalidatePath("/settings/team");
-    return { ok: true as const, data: undefined, message: "A new invitation link has been sent." };
+    return emailed
+      ? { ok: true as const, data: { shareUrl: null }, message: "A new invitation link has been sent." }
+      : { ok: true as const, data: { shareUrl: url }, message: "A new link was created, but the email could not be sent. Copy it and share it yourself. The old link no longer works." };
   });
 }
 
