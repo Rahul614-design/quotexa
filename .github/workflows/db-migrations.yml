@@ -1,0 +1,41 @@
+name: Database migrations
+
+# Applies supabase/migrations to the live Supabase project when main changes.
+# Pull requests run a read-only check (connects, lists pending migrations).
+# Needs repository secrets SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID and
+# SUPABASE_DB_PASSWORD. See scripts/db-migrate.sh and docs/SETUP.md.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: db-migrations-${{ github.event_name == 'push' && 'deploy' || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrations:
+    name: ${{ github.event_name == 'push' && 'Apply to live database' || 'Check live database' }}
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check
+        if: github.event_name == 'pull_request'
+        run: bash scripts/db-migrate.sh check
+      - name: Apply
+        if: github.event_name != 'pull_request'
+        run: bash scripts/db-migrate.sh deploy
