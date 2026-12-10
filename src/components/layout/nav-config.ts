@@ -1,0 +1,28 @@
+import { Building2, LayoutDashboard, Users, type LucideIcon } from "lucide-react";
+import type { Permission } from "@/lib/permissions";
+
+export type NavItem = { href: string; label: string; icon: LucideIcon; permission?: Permission };
+export type NavGroup = { label: string; items: NavItem[] };
+
+/**
+ * Sidebar navigation. Modules appear here as they are built (Phase 3 adds
+ * Customers and Products, Phase 4 Quotations, and so on), so there are no
+ * links to pages that don't exist yet.
+ */
+export const NAV: NavGroup[] = [
+  { label: "Overview", items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    label: "Settings",
+    items: [
+      { href: "/settings/organization", label: "Business profile", icon: Building2, permission: "org.update" },
+      { href: "/settings/team", label: "Team", icon: Users, permission: "team.view" },
+    ],
+  },
+];
+
+export const ROUTE_LABELS: Record<string, string> = {
+  dashboard: "Dashboard",
+  settings: "Settings",
+  organization: "Business profile",
+  team: "Team",
+};

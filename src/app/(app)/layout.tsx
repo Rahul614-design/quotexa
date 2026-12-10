@@ -1,0 +1,50 @@
+import { Breadcrumbs } from "@/components/layout/breadcrumbs";
+import { NotificationBell } from "@/components/layout/notification-bell";
+import { OrgSwitcher } from "@/components/layout/org-switcher";
+import { MobileNav, Sidebar } from "@/components/layout/sidebar";
+import { UserMenu } from "@/components/layout/user-menu";
+import { getMemberships, requireOrg } from "@/server/auth/session";
+import { createClient } from "@/server/db/server";
+import { signedUrl } from "@/server/services/storage";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const { user, membership } = await requireOrg();
+  const memberships = await getMemberships();
+  const supabase = await createClient();
+
+  const [logoUrl, { data: notifications }, { data: profile }] = await Promise.all([
+    signedUrl("org-assets", membership.logoPath, 3600),
+    supabase
+      .from("notifications")
+      .select("id, title, body, link, read_at, created_at")
+      .eq("user_id", user.id)
+      .eq("organization_id", membership.organizationId)
+      .order("created_at", { ascending: false })
+      .limit(10),
+    supabase.from("profiles").select("full_name").eq("id", user.id).single(),
+  ]);
+
+  const switcher = (
+    <OrgSwitcher
+      current={{ id: membership.organizationId, name: membership.organizationName, logoUrl, role: membership.role }}
+      organizations={memberships.filter((m) => m.onboardingCompleted || m.organizationId === membership.organizationId).map((m) => ({ id: m.organizationId, name: m.organizationName, logoUrl: null, role: m.role }))}
+    />
+  );
+
+  return (
+    <div className="flex min-h-dvh">
+      <Sidebar role={membership.role} orgSwitcher={switcher} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-white/90 px-4 backdrop-blur sm:px-6">
+          <MobileNav role={membership.role} orgSwitcher={switcher} />
+          <div className="min-w-0 flex-1"><Breadcrumbs /></div>
+          <NotificationBell
+            items={(notifications ?? []).map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, readAt: n.read_at, createdAt: n.created_at }))}
+          />
+          <UserMenu name={profile?.full_name || user.fullName} email={user.email} />
+        </header>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}
