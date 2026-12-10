@@ -47,7 +47,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     getRecentActivity(org, 8),
     getPendingFollowUps(org, 6),
     listActiveMembers(org),
-    supabase.from("organization_subscriptions").select("status, trial_ends_at, plan:subscription_plans(name)").eq("organization_id", org).maybeSingle(),
+    supabase.from("organization_subscriptions").select("status, trial_ends_at, plan:subscription_plans!organization_subscriptions_plan_id_fkey(name)").eq("organization_id", org).maybeSingle(),
   ]);
   const names = new Map(members.map((m) => [m.id, m.name]));
   const sub = subscription.data as { status: string; trial_ends_at: string | null; plan: { name: string } | null } | null;
@@ -75,6 +75,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <>
       {banner && <Alert tone={BANNERS[banner].tone} className="mb-6">{BANNERS[banner].text}</Alert>}
+      {sub && ["expired", "cancelled", "past_due"].includes(sub.status) && (
+        <Alert tone="error" className="mb-6">
+          {sub.status === "past_due" ? "Your last subscription payment failed." : "Your plan has ended, so plan features such as approvals and the customer portal are off."}{" "}
+          {can(membership.role, "org.update") ? <Link href="/settings/billing" className="font-medium underline">Go to Plan and billing</Link> : "Please ask the owner to choose a plan."}
+        </Alert>
+      )}
       <PageHeader
         title={`Good to see you, ${user.fullName.split(" ")[0] || "there"}`}
         description={`${membership.organizationName} · ${formatDate(range.from)} to ${formatDate(range.to)}, ${scope}`}

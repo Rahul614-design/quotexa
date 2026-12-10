@@ -70,3 +70,6 @@ export const tomorrowAt = (hhmm = "11:00"): string => `${localDate(new Date(Date
 
 /** Today's date (YYYY-MM-DD) in India time. */
 export const todayLocal = (): string => localDate(new Date());
+
+/** Whole days from now until `iso` (0 if past). */
+export const daysUntil = (iso: string): number => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86400000));

@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 /**
  * Daily job (Vercel Cron, see vercel.json), 9:00 AM India time:
- *   1. Marks quotations past their validity date as expired.
+ *   1. Marks quotations past their validity date as expired, and ends free trials past their end date.
  *   2. Emails each team member a digest of follow-ups due today or overdue,
  *      and their quotations expiring in the next 3 days (only if email is set up).
  *
@@ -27,6 +27,8 @@ export async function GET(request: NextRequest) {
   const admin = createAdminClient();
   const { data: expired, error: expireError } = await admin.rpc("expire_quotations");
   if (expireError) console.error("[cron] expire_quotations failed", expireError);
+  const { data: trialsEnded, error: trialError } = await admin.rpc("expire_trials");
+  if (trialError) console.error("[cron] expire_trials failed", trialError);
 
   let emailsSent = 0;
   if (isEmailConfigured()) {
@@ -77,5 +79,5 @@ export async function GET(request: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ok: true, expired: expired ?? 0, emailsSent, emailConfigured: isEmailConfigured() });
+  return NextResponse.json({ ok: true, expired: expired ?? 0, trialsEnded: trialsEnded ?? 0, emailsSent, emailConfigured: isEmailConfigured() });
 }

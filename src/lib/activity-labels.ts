@@ -15,7 +15,11 @@ const LABELS: Record<string, Record<string, string>> = {
   pricing_rule: { created: "Pricing rule added", updated: "Pricing rule changed", deleted: "Pricing rule deleted" },
   member: { joined: "Joined the team", role_changed: "Role changed", disabled: "Access removed", enabled: "Access restored" },
   invitation: { invited: "Invitation sent", revoked: "Invitation revoked" },
-  organization: { created: "Organization created", logo_updated: "Logo updated", onboarding_completed: "Setup completed", settings_updated: "Settings updated" },
+  organization: {
+    created: "Organization created", logo_updated: "Logo updated", onboarding_completed: "Setup completed", settings_updated: "Settings updated",
+    plan_changed: "Plan changed", checkout_started: "Plan checkout started", cancel_requested: "Subscription set to cancel", suspended: "Organization suspended", reactivated: "Organization reactivated",
+    subscription_activated: "Subscription activated", subscription_charged: "Subscription renewed", subscription_pending: "Subscription payment pending", subscription_halted: "Subscription payment failed", subscription_cancelled: "Subscription cancelled", subscription_completed: "Subscription ended", subscription_resumed: "Subscription resumed",
+  },
 };
 
 export function activityLabel(entityType: string, action: string): string {

@@ -74,6 +74,24 @@
 - Tests: 117 in total, including 8 for payments and reports, webhook signatures and CSV safety.
 - Configuration for online payments (optional): in Vercel add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. In Razorpay Dashboard > Webhooks add `https://quotexa.in/api/webhooks/razorpay` with the same secret and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`.
 
-## Phase 7: next
+## Phase 7: Subscription billing and super admin panel (done)
 
-Subscription billing and the super admin panel.
+- Plan and billing page (Settings > Plan and billing): current plan and status, trial days left, usage against every limit (team members including open invites, quotations this month, products, storage) with bars, and plan cards with a monthly/yearly switch. Only the owner can change plans; admins can look.
+- Free plans (price 0) switch at once. Paid plans open Razorpay's subscription checkout; the plan changes only when Razorpay's signed webhook confirms payment. Failed renewals mark the plan "payment due"; cancelling keeps the plan to the end of the paid period. Switching is refused if current usage is above the new plan's limits.
+- Trials: the daily job ends trials past their end date, turns plan features off and tells the owner. The dashboard shows a banner when a plan has ended or a payment failed.
+- Super admin panel at `/admin` (only for people in `platform_admins`; everyone else gets a 404):
+  - Overview: organizations, users, quotations, monthly recurring revenue, subscriptions by status and plan, system health (database, email, Razorpay, daily job, webhook failures) and recent webhooks.
+  - Organizations: search and filter, details, members, usage, activity; suspend (with reason) or reactivate; change plan, status, trial end or paid-until date.
+  - Plans: edit prices, trial days, limits, features, Razorpay plan ids, visibility, archive; create new plans.
+  - Announcements: publish a banner to every signed-in user, with optional start and end times.
+- Every admin change is written to the audit log as a platform admin action.
+- Database changes: migration `20261212000200_billing_admin.sql` adds pending plan, pending cycle and checkout URL to organization subscriptions, and functions `org_usage`, `choose_free_plan`, `start_paid_plan`, `apply_subscription_event`, `expire_trials`, `platform_stats`.
+- Tests: 126 in total, including 5 database tests for billing and platform admin access and 4 unit tests for the admin forms.
+- Configuration:
+  - Make yourself a platform admin: in Supabase > SQL Editor run `insert into public.platform_admins (user_id, note) select id, 'founder' from auth.users where email = 'YOUR LOGIN EMAIL';`
+  - Set real plan prices in `/admin/plans` (they are 0 placeholders).
+  - To sell paid plans online: create a Razorpay plan for each paid plan and cycle (Razorpay Dashboard > Subscriptions > Plans), paste the plan ids in `/admin/plans`, and add the subscription events (`subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `subscription.resumed`) to the Razorpay webhook.
+
+## Phase 8: next
+
+Hardening and launch: WhatsApp Cloud API, Resend domain and email templates, security review, performance, help pages.
