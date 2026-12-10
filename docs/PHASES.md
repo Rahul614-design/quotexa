@@ -71,7 +71,7 @@
 - Payments page: everything received in a date range, by mode and status, with totals and receipts.
 - Reports page with CSV download per section: monthly quoted, accepted and received (chart and table), conversion rate, revenue by customer, outstanding payments, pending and expired quotations, discount analysis. Business plan adds revenue and profit by product and the sales team table (conversion, average discount, profit per salesperson). Sales executives see only their own figures.
 - Database changes: migration `20261212000100_payments_reports.sql` adds receipt numbering columns to organization settings and the payment link URL to payments, plus service-role-only functions `record_payment`, `void_payment`, `check_link_amount`, `add_payment_link`, `capture_link_payment`, `close_payment_link` and `sales_report`.
-- Tests: 127 (67 database, 60 unit), including 8 for payments and reports, webhook signatures and CSV safety.
+- Tests: 117 in total, including 8 for payments and reports, webhook signatures and CSV safety.
 - Configuration for online payments (optional): in Vercel add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. In Razorpay Dashboard > Webhooks add `https://quotexa.in/api/webhooks/razorpay` with the same secret and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`.
 
 ## Phase 7: next
