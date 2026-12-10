@@ -18,6 +18,7 @@ import type { OrgRole } from "@/lib/permissions";
 import { createClient } from "@/server/db/server";
 import { ACTIVE_ORG_COOKIE, authorize, getActiveMembership, getUser } from "@/server/auth/session";
 import { fromDbError, UserFacingError } from "@/server/errors";
+import { readImageUpload } from "@/server/files";
 import { clientIp, rateLimit } from "@/server/rate-limit";
 import { logActivity } from "@/server/services/activity";
 import { createInvitation } from "@/server/services/invitations";
@@ -83,13 +84,6 @@ export async function saveBusinessDetails(_prev: FormState, formData: FormData) 
 // ---------------------------------------------------------------------------
 // Step 2: logo
 // ---------------------------------------------------------------------------
-function detectImageType(bytes: Uint8Array): "png" | "jpg" | "webp" | null {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "png";
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
-  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "webp";
-  return null;
-}
-
 export async function uploadLogo(_prev: FormState, formData: FormData) {
   return runAction(z.object({ intent: z.enum(["upload", "skip", "remove"]).default("upload"), return: z.string().optional() }), formToObject(formData), async (input) => {
     const { user, membership } = await requireOnboardingEditor();
@@ -97,15 +91,9 @@ export async function uploadLogo(_prev: FormState, formData: FormData) {
     const orgId = membership.organizationId;
 
     if (input.intent === "upload") {
-      const file = formData.get("logo");
-      if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose an image to upload.");
-      if (file.size > LOGO_MAX_BYTES) throw new UserFacingError("The logo must be 2 MB or smaller.");
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      // Check the file's real content, not just its name or declared type.
-      const kind = detectImageType(bytes);
-      if (!kind) throw new UserFacingError("Upload a PNG, JPG or WebP image.");
-      const contentType = kind === "jpg" ? "image/jpeg" : `image/${kind}`;
-      const path = `${orgId}/logo/logo-${randomBytes(6).toString("hex")}.${kind}`;
+      // Checks the file's real content, not just its name or declared type.
+      const { bytes, ext, contentType } = await readImageUpload(formData.get("logo"), LOGO_MAX_BYTES);
+      const path = `${orgId}/logo/logo-${randomBytes(6).toString("hex")}.${ext}`;
 
       const { error: uploadError } = await supabase.storage.from("org-assets").upload(path, bytes, { contentType, upsert: false });
       if (uploadError) throw new UserFacingError(`Upload failed: ${uploadError.message}`);
