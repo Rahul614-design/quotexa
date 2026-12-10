@@ -7,14 +7,17 @@ import { Timeline } from "@/components/feedback/timeline";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { ApprovalButtons } from "@/features/approvals/decision";
+import { CompleteFollowUp, NewFollowUp } from "@/features/follow-ups/follow-up-ui";
 import { QuotationActions } from "@/features/quotations/actions-bar";
 import { activityLabel } from "@/lib/activity-labels";
-import { formatDate, formatDateTime } from "@/lib/dates";
+import { formatDate, formatDateTime, nowIso, tomorrowAt } from "@/lib/dates";
 import { stateName } from "@/lib/india";
 import { formatINR, formatPercent, formatQty } from "@/lib/money";
-import { can } from "@/lib/permissions";
+import { can, ROLE_LABELS, type OrgRole } from "@/lib/permissions";
 import { requireOrg } from "@/server/auth/session";
 import { createClient } from "@/server/db/server";
+import { isEmailConfigured } from "@/server/integrations/email";
 import { listActiveMembers } from "@/server/services/members";
 
 export const metadata: Metadata = { title: "Quotation" };
@@ -34,9 +37,25 @@ export default async function QuotationPage({ params, searchParams }: { params: 
     listActiveMembers(org),
   ]);
   if (!q) notFound();
+  const [approvals, history, links, responses, followUps, rulesCount] = await Promise.all([
+    supabase.from("approval_requests").select("id, level, approver_role, status, rule_snapshot, decided_by, decided_at, comment, quotation_version").eq("organization_id", org).eq("quotation_id", id).order("quotation_version", { ascending: false }).order("level"),
+    supabase.from("approval_history").select("id, action, actor_id, comment, created_at").eq("organization_id", org).eq("quotation_id", id).order("created_at", { ascending: false }).limit(30),
+    supabase.from("customer_portal_tokens").select("id, created_at, expires_at, revoked_at, view_count, last_viewed_at").eq("organization_id", org).eq("quotation_id", id).is("revoked_at", null).gt("expires_at", nowIso()),
+    supabase.from("portal_responses").select("id, action, message, signer_name, created_at").eq("organization_id", org).eq("quotation_id", id).in("action", ["comment", "change_request", "accepted", "rejected"]).order("created_at", { ascending: false }),
+    supabase.from("follow_ups").select("id, type, due_at, notes, status, assigned_to, outcome").eq("organization_id", org).eq("quotation_id", id).order("due_at", { ascending: false }),
+    supabase.from("approval_rules").select("id", { count: "exact", head: true }).eq("organization_id", org).eq("is_active", true),
+  ]);
   const names = new Map(members.map((m) => [m.id, m.name]));
   const c = q.customer as { id: string; name: string; company_name: string | null; email: string | null; phone: string | null; gstin: string | null } | null;
   const canEdit = q.owner_id === user.id || can(membership.role, "quotations.view_all");
+  const RANK: Record<string, number> = { owner: 4, admin: 3, manager: 2, sales_executive: 1 };
+  const requests = (approvals.data ?? []).filter((r) => r.quotation_version === q.version);
+  const minPending = Math.min(99, ...requests.filter((r) => r.status === "pending").map((r) => r.level));
+  const canApprove = (r: { approver_role: string; level: number; rule_snapshot: unknown }) =>
+    can(membership.role, "quotations.approve") && RANK[membership.role] >= RANK[r.approver_role] && !(q.owner_id === user.id && membership.role !== "owner") &&
+    ((r.rule_snapshot as { mode?: string }).mode === "parallel" || r.level === minPending);
+  const link = (links.data ?? [])[0];
+  const tomorrow = tomorrowAt();
   const lines = items.data ?? [];
   const included = lines.filter((l) => !l.is_optional);
   const optional = lines.filter((l) => l.is_optional);
@@ -74,12 +93,14 @@ export default async function QuotationPage({ params, searchParams }: { params: 
       <PageHeader
         title={`${q.number}`}
         description={`${q.title} · ${c?.company_name || c?.name || ""}`}
-        actions={<QuotationActions id={q.id} status={q.status} canEdit={canEdit} canCreate={can(membership.role, "quotations.create")} approvalPending={q.approval_state === "pending"} />}
+        actions={<QuotationActions id={q.id} status={q.status} canEdit={canEdit} canCreate={can(membership.role, "quotations.create")} approvalPending={q.approval_state === "pending"} hasRules={(rulesCount.count ?? 0) > 0} hasEmail={Boolean(c?.email)} emailReady={isEmailConfigured()} hasLink={Boolean(link)} />}
       />
       <div className="mb-6 flex flex-wrap items-center gap-3 text-sm text-ink-muted">
         <QuotationStatusBadge status={q.status} />
         <span>Version {q.version}</span>
         {q.status === "rejected" && q.rejection_reason && <span>Reason: {q.rejection_reason}</span>}
+        {q.approval_state === "pending" && <span className="text-amber-700">Waiting for approval</span>}
+        {q.approval_state === "rejected" && q.status === "draft" && <span className="text-red-700">Approval rejected: edit and submit again</span>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
@@ -112,6 +133,63 @@ export default async function QuotationPage({ params, searchParams }: { params: 
             </Card>
           )}
 
+          {(responses.data ?? []).length > 0 && (
+            <Card>
+              <CardHeader><CardTitle>Customer responses</CardTitle></CardHeader>
+              <CardContent className="grid gap-3 text-sm">
+                {responses.data!.map((r) => (
+                  <div key={r.id} className="rounded-lg bg-canvas p-3">
+                    <p className="text-xs text-ink-muted">{{ comment: "Question", change_request: "Change request", accepted: `Accepted by ${r.signer_name ?? "customer"}`, rejected: "Declined" }[r.action as string]} · {formatDateTime(r.created_at)}</p>
+                    {r.message && <p className="whitespace-pre-line">{r.message}</p>}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {(requests.length > 0 || (history.data ?? []).length > 0) && (
+            <Card>
+              <CardHeader><CardTitle>Approvals</CardTitle></CardHeader>
+              <CardContent className="grid gap-3 text-sm">
+                {requests.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3">
+                    <div>
+                      <p className="font-medium">{(r.rule_snapshot as { name?: string }).name}</p>
+                      <p className="text-xs text-ink-muted">Level {r.level} · {ROLE_LABELS[r.approver_role as OrgRole]} or above · {r.status === "pending" ? "pending" : `${r.status}${r.decided_by ? ` by ${names.get(r.decided_by) ?? "former member"}` : ""}`}{r.comment ? `: ${r.comment}` : ""}</p>
+                    </div>
+                    {r.status === "pending" && canApprove(r) && <ApprovalButtons requestId={r.id} number={q.number} />}
+                  </div>
+                ))}
+                {(history.data ?? []).length > 0 && (
+                  <details className="text-xs text-ink-muted">
+                    <summary className="cursor-pointer">Approval history</summary>
+                    <ul className="mt-2 grid gap-1">
+                      {history.data!.map((h) => <li key={h.id}>{formatDateTime(h.created_at)} · {h.action}{h.actor_id ? ` · ${names.get(h.actor_id) ?? "former member"}` : ""}{h.comment ? ` · ${h.comment}` : ""}</li>)}
+                    </ul>
+                  </details>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle>Follow-ups</CardTitle>
+              <NewFollowUp quotationId={q.id} defaultDue={tomorrow} members={can(membership.role, "customers.view_all") ? members.map((m) => ({ id: m.id, label: m.name })) : undefined} />
+            </CardHeader>
+            <CardContent className="grid gap-2 text-sm">
+              {(followUps.data ?? []).length === 0 ? <p className="text-ink-muted">No follow-ups yet.</p> : followUps.data!.map((f) => (
+                <div key={f.id} className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className={f.status === "pending" && f.due_at < nowIso() ? "text-red-700" : ""}>{formatDateTime(f.due_at)} · {f.type.replace("_", " ")} · {names.get(f.assigned_to) ?? "former member"}</p>
+                    <p className="text-xs text-ink-muted">{f.status === "pending" ? f.notes : `${f.status}${f.outcome ? `: ${f.outcome}` : ""}`}</p>
+                  </div>
+                  {f.status === "pending" && <CompleteFollowUp id={f.id} />}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader><CardTitle>Activity</CardTitle></CardHeader>
             <CardContent>
@@ -135,6 +213,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
               {row("Owner", names.get(q.owner_id) ?? "Former member")}
               {q.sent_at && row("Sent", formatDateTime(q.sent_at))}
               {q.accepted_at && row("Accepted", formatDateTime(q.accepted_at))}
+              {link ? <p className="text-xs text-ink-muted">Customer link active · opened {link.view_count} time{link.view_count === 1 ? "" : "s"}{link.last_viewed_at ? `, last ${formatDateTime(link.last_viewed_at)}` : ""}</p> : (q.status === "sent" || q.status === "viewed") && <p className="text-xs text-ink-muted">No active customer link. Use “Send again” to create one.</p>}
             </CardContent>
           </Card>
           <Card>

@@ -48,11 +48,11 @@ export function SearchBox({ placeholder = "Search…", className }: { placeholde
 }
 
 /** A select bound to one query parameter. */
-export function FilterSelect({ name, label, options, className }: { name: string; label: string; options: { value: string; label: string }[]; className?: string }) {
+export function FilterSelect({ name, label, options, className, allLabel }: { name: string; label: string; options: { value: string; label: string }[]; className?: string; allLabel?: string }) {
   const { set, params } = useSetParam();
   return (
     <NativeSelect aria-label={label} value={params.get(name) ?? ""} onChange={(e) => set({ [name]: e.target.value || null })} className={cn("w-auto min-w-36", className)}>
-      <option value="">{label}: All</option>
+      <option value="">{allLabel ?? `${label}: All`}</option>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </NativeSelect>
   );

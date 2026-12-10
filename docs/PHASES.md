@@ -49,6 +49,20 @@
 - Database changes: migration `20261211000100_quotation_functions.sql` adds `save_quotation()` and `transition_quotation()` (service role only, one transaction each) and helpers. No table changes.
 - Tests: 93 (47 database, 46 unit), including 19 pricing tests and PDF rendering.
 
-## Phase 5: next
+## Phase 5: Approvals, customer portal, follow-ups (done)
 
-Approval workflows, customer portal, follow-ups.
+- Approval rules (Settings > Approval rules, Business plan and above): trigger on discount %, margin %, quotation total or any single line discount, with the approver role (manager, admin, owner) and level. Matching quotations must be submitted for approval before they can be sent.
+- Approvals page: pending requests for the roles you can approve, approve or reject with a comment (a reason is required to reject). Levels are approved in order. People cannot approve their own quotations unless they are the owner. Rejecting returns the quotation to draft. Editing an approved quotation keeps the approval only if discount, margin and total did not change.
+- Pricing rules page (Settings > Pricing rules): quantity breaks, customer, category and product discounts with dates, priority and stacking. The pricing engine from Phase 4 applies them.
+- Send quotation: marks it sent, creates a private customer link (older links are turned off), and offers copy link, email (once Resend is set up) and a WhatsApp message with the link. Links can be turned off at any time.
+- Customer portal (`/q/<link>`, no sign-in): branded quotation view, PDF download, accept (with the signer's name), reject (with a reason) or ask for changes. Responses are rate limited and recorded with time, IP and browser. The first view marks the quotation as viewed and notifies the owner.
+- Follow-ups: calls, visits, WhatsApp, email and meetings with due times, assigned person and outcome notes; overdue view; on customers and quotations; sales executives see their own.
+- In-app notifications for approval requests, decisions and customer responses.
+- Daily job (`/api/cron/daily`, 9:00 AM India time): expires quotations past their validity date, and emails each person their due follow-ups once email is set up.
+- Database changes: migration `20261211000200_approvals_portal.sql` adds `request_approval()`, `decide_approval()`, `portal_lookup()`, `portal_respond()`, `expire_quotations()` and updates `save_quotation()` and `transition_quotation()` (all service role only). No table changes.
+- Tests: 105 (59 database, 46 unit), including 12 for approvals and the portal.
+- Configuration: add `CRON_SECRET` (any long random text) in Vercel > Settings > Environment Variables (Production) so the daily job can run. Email needs `RESEND_API_KEY` and `EMAIL_FROM`.
+
+## Phase 6: next
+
+Payments, Razorpay payment links, reports.
