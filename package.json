@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:test": "scripts/test-db.sh"
+    "db:test": "scripts/test-db.sh",
+    "db:bundle": "sh -c '{ echo \"-- Quotexa: complete database setup in one file, for pasting into the Supabase SQL Editor.\"; for f in supabase/migrations/*.sql supabase/seed.sql; do echo; echo \"-- ===== $f =====\"; cat \"$f\"; done; } > supabase/setup/quotexa-setup.sql'"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
