@@ -28,13 +28,20 @@ fi
 
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const i=s.search(/[[{]/);const j=JSON.parse(s.slice(i));console.log(eval(process.argv[1]))})' "$1"; }
 
-list=$("${SB[@]}" migration list "${TARGET[@]}" --output-format json 2>/dev/null) || { echo "Could not connect to the database. Check the three Supabase secrets."; "${SB[@]}" migration list "${TARGET[@]}" || true; exit 1; }
+fail() { # show the CLI's own message as a GitHub annotation, so it is visible on the check
+  local msg; msg=$(tr '\n' ' ' < "$ERR" | sed -E 's/[[:space:]]+/ /g' | cut -c1-900)
+  echo "::error::$1: ${msg:-no output}"; cat "$ERR"; exit 1
+}
+ERR=$(mktemp)
+list=$("${SB[@]}" migration list "${TARGET[@]}" --output-format json 2>"$ERR") || fail "Could not connect to the database (check the three Supabase secrets)"
 applied=$(echo "$list" | json 'j.migrations.filter(m=>m.remote).length')
 pending=$(echo "$list" | json 'j.migrations.filter(m=>m.local&&!m.remote).map(m=>m.local).join(" ")')
 remote_only=$(echo "$list" | json 'j.migrations.filter(m=>m.remote&&!m.local).map(m=>m.remote).join(" ")')
-has_schema=$("${SB[@]}" db query --read-only "${TARGET[@]}" --output-format json "select to_regclass('public.organizations') is not null as ok" 2>/dev/null | json '(Array.isArray(j)?j:j.rows)[0].ok')
+q=$("${SB[@]}" db query --read-only "${TARGET[@]}" --output-format json "select to_regclass('public.organizations') is not null as ok" 2>"$ERR") || fail "Read-only schema check failed"
+has_schema=$(echo "$q" | json '(Array.isArray(j)?j:j.rows)[0].ok')
 
 echo "Connected. Schema present: $has_schema. Migrations recorded: $applied."
+[[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::notice::Connected to the live database. Schema present: $has_schema. Migrations recorded: $applied."
 if [[ -n "$remote_only" ]]; then
   echo "::error::The database records migrations that are not in this repository: $remote_only"
   exit 1
@@ -48,6 +55,7 @@ if [[ "$applied" == "0" && "$has_schema" == "true" ]]; then
 fi
 pending=$(echo $pending)
 echo "Pending migrations: ${pending:-none}"
+[[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::notice::Pending migrations: ${pending:-none}"
 
 if [[ "$MODE" != "deploy" ]]; then exit 0; fi
 
