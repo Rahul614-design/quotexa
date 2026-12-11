@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { startNavProgress } from "@/components/motion/nav-progress";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -22,6 +23,7 @@ export function DateRangeFilter({ preset, from, to }: { preset: string; from: st
       if (v) sp.set(k, v);
       else sp.delete(k);
     }
+    if (sp.toString() !== params.toString()) startNavProgress();
     startTransition(() => router.replace(`${pathname}${sp.size ? `?${sp}` : ""}`, { scroll: false }));
   };
 

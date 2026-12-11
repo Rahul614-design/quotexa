@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { startNavProgress } from "@/components/motion/nav-progress";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react";
 import { Field } from "@/components/forms/form-parts";
@@ -148,6 +149,7 @@ export function QuotationBuilder({
     startSave(async () => {
       const r = await saveQuotation(payload);
       if (r.ok) {
+        startNavProgress();
         router.push(`/quotations/${r.data.id}?saved=1`);
         router.refresh();
       } else {

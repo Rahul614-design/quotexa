@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 export function Card({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("min-w-0 rounded-card border border-line bg-white shadow-card transition-shadow duration-200", className)} {...props} />;
+  return <div className={cn("reveal min-w-0 rounded-card border border-line bg-white shadow-card transition-shadow duration-200", className)} {...props} />;
 }
 
 export function CardHeader({ className, ...props }: React.ComponentProps<"div">) {

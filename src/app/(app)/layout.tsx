@@ -3,6 +3,7 @@ import { NotificationBell } from "@/components/layout/notification-bell";
 import { OrgSwitcher } from "@/components/layout/org-switcher";
 import { MobileNav, Sidebar } from "@/components/layout/sidebar";
 import { UserMenu } from "@/components/layout/user-menu";
+import { AuroraBackground } from "@/components/motion/aurora";
 import { isPlatformAdmin } from "@/server/auth/platform-admin";
 import { getMemberships, requireOrg } from "@/server/auth/session";
 import { createClient } from "@/server/db/server";
@@ -37,10 +38,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="relative flex min-h-dvh">
+      <AuroraBackground className="fixed! -z-10" style={{ ["--aurora-a" as string]: "rgb(59 130 246 / 0.10)", ["--aurora-b" as string]: "rgb(56 189 248 / 0.09)", ["--aurora-c" as string]: "rgb(99 102 241 / 0.07)" }} />
       <Sidebar role={membership.role} orgSwitcher={switcher} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-white/90 px-4 backdrop-blur sm:px-6">
+        <header className="scroll-shadow sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-white/90 px-4 backdrop-blur sm:px-6">
           <MobileNav role={membership.role} orgSwitcher={switcher} />
           <div className="min-w-0 flex-1"><Breadcrumbs /></div>
           <NotificationBell

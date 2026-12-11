@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { Menu, X } from "lucide-react";
 import { can, type OrgRole } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { LinkPending } from "@/components/motion/link-pending";
 import { Logo } from "./logo";
 import { NAV } from "./nav-config";
 
@@ -37,6 +38,7 @@ function NavLinks({ role, onNavigate }: { role: OrgRole; onNavigate?: () => void
                     >
                       <Icon className="size-4 transition-transform duration-200 ease-out group-hover:scale-110" aria-hidden />
                       {label}
+                      <LinkPending />
                     </Link>
                   </li>
                 );
