@@ -12,7 +12,7 @@ export function DropdownMenuContent({ className, sideOffset = 6, ...props }: Rea
     <DM.Portal>
       <DM.Content
         sideOffset={sideOffset}
-        className={cn("z-50 min-w-56 overflow-hidden rounded-lg border border-line bg-white p-1 text-sm shadow-lg", className)}
+        className={cn("z-50 min-w-56 overflow-hidden rounded-lg border border-line bg-white p-1 text-sm shadow-lg origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out", className)}
         {...props}
       />
     </DM.Portal>
@@ -22,7 +22,7 @@ export function DropdownMenuContent({ className, sideOffset = 6, ...props }: Rea
 export function DropdownMenuItem({ className, ...props }: React.ComponentProps<typeof DM.Item>) {
   return (
     <DM.Item
-      className={cn("flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-ink outline-none data-[highlighted]:bg-canvas data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-ink-muted", className)}
+      className={cn("flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-ink outline-none transition-colors duration-100 data-[highlighted]:bg-canvas data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-ink-muted", className)}
       {...props}
     />
   );

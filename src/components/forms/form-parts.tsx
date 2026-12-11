@@ -87,7 +87,7 @@ export function Field({
       </Label>
       {children}
       {error ? (
-        <p id={`${htmlFor}-error`} className="text-xs text-red-600">
+        <p id={`${htmlFor}-error`} className="animate-fade-in text-xs text-red-600">
           {error}
         </p>
       ) : hint ? (
