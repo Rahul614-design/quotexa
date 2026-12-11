@@ -73,7 +73,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       ) : (
         <Card>
           <Table>
-            <THead><TR><TH>Date</TH><TH>Customer</TH><TH className="hidden md:table-cell">Mode</TH><TH className="text-right">Amount</TH><TH className="hidden sm:table-cell">Status</TH><TH /></TR></THead>
+            <THead><TR><TH>Date</TH><TH>Customer</TH><TH className="hidden md:table-cell">Mode</TH><TH className="text-right">Amount</TH><TH className="hidden sm:table-cell">Status</TH><TH className="hidden sm:table-cell" /></TR></THead>
             <TBody>
               {data!.map((p) => {
                 const q = p.quotation as unknown as { id: string; number: string } | null;
@@ -84,9 +84,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     <TD><p>{p.status === "pending" ? "—" : formatDate(p.paid_at)}</p><p className="text-xs text-ink-muted">{p.receipt_number}{p.is_advance ? " · advance" : ""}</p></TD>
                     <TD>{c && <Link href={`/customers/${c.id}`} className="font-medium hover:text-brand-600">{c.company_name || c.name}</Link>}{q && <p className="text-xs"><Link href={`/quotations/${q.id}`} className="text-brand-600 hover:underline">{q.number}</Link></p>}</TD>
                     <TD className="hidden md:table-cell"><p>{PAYMENT_MODE_LABELS[p.mode] ?? p.mode}</p>{p.reference && <p className="text-xs text-ink-muted">{p.reference}</p>}</TD>
-                    <TD className="tabular text-right font-medium">{formatINR(p.amount)}</TD>
+                    <TD className="text-right">
+                      <p className="tabular whitespace-nowrap font-medium">{formatINR(p.amount)}</p>
+                      {p.receipt_number && (p.status === "captured" || p.status === "void") && <a href={`/payments/${p.id}/receipt`} target="_blank" rel="noopener" className="text-xs text-brand-600 hover:underline sm:hidden">Receipt</a>}
+                    </TD>
                     <TD className="hidden sm:table-cell"><Badge tone={st.tone}>{st.label}</Badge></TD>
-                    <TD className="text-right">{p.receipt_number && (p.status === "captured" || p.status === "void") && <a href={`/payments/${p.id}/receipt`} target="_blank" rel="noopener" className="text-sm text-brand-600 hover:underline">Receipt</a>}</TD>
+                    <TD className="hidden text-right sm:table-cell">{p.receipt_number && (p.status === "captured" || p.status === "void") && <a href={`/payments/${p.id}/receipt`} target="_blank" rel="noopener" className="text-sm text-brand-600 hover:underline">Receipt</a>}</TD>
                   </TR>
                 );
               })}

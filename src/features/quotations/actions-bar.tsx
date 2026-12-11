@@ -28,8 +28,11 @@ export function QuotationActions({ id, status, canEdit, canCreate, approvalPendi
           </form>
         )}
         {canEdit && status === "draft" && hasRules && !approvalPending && <SubmitForApproval id={id} />}
-        {canEdit && (status === "draft" || status === "approved") && !approvalPending && <SendQuotation id={id} label="Send" hasEmail={hasEmail} emailReady={emailReady} />}
-        {canEdit && (status === "sent" || status === "viewed") && <SendQuotation id={id} label="Send again" hasEmail={hasEmail} emailReady={emailReady} />}
+        {/* One element in one place: when sending turns a draft into "sent", the
+            dialog must stay mounted so it can show the new customer link. */}
+        {canEdit && (((status === "draft" || status === "approved") && !approvalPending) || status === "sent" || status === "viewed") && (
+          <SendQuotation id={id} label={status === "sent" || status === "viewed" ? "Send again" : "Send"} hasEmail={hasEmail} emailReady={emailReady} />
+        )}
         {canEdit && hasLink && <RevokeLinks id={id} />}
         {canEdit && open && (
           <>

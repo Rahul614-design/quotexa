@@ -73,7 +73,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
       ) : (
         <Card>
           <Table>
-            <THead><TR><TH>Quotation</TH><TH className="hidden md:table-cell">Customer</TH><TH className="hidden lg:table-cell">Date</TH>{viewAll && <TH className="hidden xl:table-cell">Owner</TH>}<TH className="text-right">Total</TH><TH>Status</TH></TR></THead>
+            <THead><TR><TH>Quotation</TH><TH className="hidden md:table-cell">Customer</TH><TH className="hidden lg:table-cell">Date</TH>{viewAll && <TH className="hidden xl:table-cell">Owner</TH>}<TH className="text-right">Total</TH><TH className="hidden sm:table-cell">Status</TH></TR></THead>
             <TBody>
               {data!.map((q) => {
                 const c = q.customer as unknown as { name: string; company_name: string | null } | null;
@@ -81,13 +81,14 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
                   <TR key={q.id}>
                     <TD>
                       <Link href={`/quotations/${q.id}`} className="font-medium text-ink hover:text-brand-600">{q.number}</Link>
-                      <p className="max-w-64 truncate text-xs text-ink-muted">{q.title}</p>
+                      <p className="max-w-40 truncate text-xs text-ink-muted sm:max-w-64">{q.title}</p>
+                      <div className="mt-1 sm:hidden"><QuotationStatusBadge status={q.status} /></div>
                     </TD>
                     <TD className="hidden md:table-cell">{c?.company_name || c?.name}</TD>
                     <TD className="hidden lg:table-cell"><p>{formatDate(q.quote_date)}</p><p className="text-xs text-ink-muted">Valid to {formatDate(q.valid_until)}</p></TD>
                     {viewAll && <TD className="hidden xl:table-cell">{names.get(q.owner_id) ?? "Former member"}</TD>}
                     <TD className="tabular text-right">{formatINR(q.grand_total)}</TD>
-                    <TD><QuotationStatusBadge status={q.status} /></TD>
+                    <TD className="hidden sm:table-cell"><QuotationStatusBadge status={q.status} /></TD>
                   </TR>
                 );
               })}

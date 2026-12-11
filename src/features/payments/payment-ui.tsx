@@ -7,6 +7,7 @@ import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } fro
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { formatINR } from "@/lib/money";
 import { PAYMENT_MODES } from "@/lib/validation/payment";
 import { createQuotationPaymentLink, recordPayment, voidPayment } from "@/server/actions/payments";
 
@@ -19,7 +20,7 @@ export function RecordPayment({ quotationId, balance, today }: { quotationId: st
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm"><IndianRupee className="size-4" /> Record payment</Button></DialogTrigger>
-      <DialogContent title="Record a payment" description={`Balance due: ₹${balance}. A receipt number is given automatically.`}>
+      <DialogContent title="Record a payment" description={`Balance due: ${formatINR(balance)}. A receipt number is given automatically.`}>
         <form action={action} onReset={actionOnReset} className="grid gap-4">
           <input type="hidden" name="quotationId" value={quotationId} />
           <div className="grid gap-4 sm:grid-cols-2">
