@@ -8,6 +8,7 @@ import { Timeline } from "@/components/feedback/timeline";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CountUp } from "@/components/motion/count-up";
 import { MonthlyRevenueChart } from "@/features/dashboard/charts";
 import { DateRangeFilter } from "@/features/dashboard/date-filter";
 import { activityLabel } from "@/lib/activity-labels";
@@ -64,11 +65,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     { label: "Expiring in 7 days", value: d.expiring.length, hint: "Open quotations about to expire" },
   ];
   const moneyTiles = [
-    { label: "Total quoted value", value: formatINR(d.quoted), hint: "Grand total of quotations in range, excluding drafts and cancelled" },
-    { label: "Accepted value", value: formatINR(d.acceptedValue), hint: "Quotations accepted in this range" },
-    { label: "Converted revenue", value: formatINR(d.revenue), hint: "Payments received in this range" },
-    { label: "Outstanding payments", value: formatINR(d.outstanding), hint: "Accepted quotations not yet paid, all time" },
-    { label: "Conversion rate", value: d.conversion === null ? "—" : formatPercent(d.conversion), hint: "Accepted ÷ (accepted + rejected + expired)" },
+    { label: "Total quoted value", value: formatINR(d.quoted), n: Number(d.quoted), kind: "inr" as const, hint: "Grand total of quotations in range, excluding drafts and cancelled" },
+    { label: "Accepted value", value: formatINR(d.acceptedValue), n: Number(d.acceptedValue), kind: "inr" as const, hint: "Quotations accepted in this range" },
+    { label: "Converted revenue", value: formatINR(d.revenue), n: Number(d.revenue), kind: "inr" as const, hint: "Payments received in this range" },
+    { label: "Outstanding payments", value: formatINR(d.outstanding), n: Number(d.outstanding), kind: "inr" as const, hint: "Accepted quotations not yet paid, all time" },
+    { label: "Conversion rate", value: d.conversion === null ? "—" : formatPercent(d.conversion), n: d.conversion === null ? NaN : Number(d.conversion), kind: "percent" as const, hint: "Accepted ÷ (accepted + rejected + expired)" },
   ];
   const maxStatus = Math.max(1, ...QUOTATION_STATUSES.map((s) => d.counts[s]));
 
@@ -97,25 +98,25 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Suspense>
       </div>
 
-      <section aria-label="Money" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <section aria-label="Money" className="stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {moneyTiles.map((t) => (
           <Card key={t.label}>
             <CardContent>
               <p className="flex items-center gap-1 text-sm text-ink-muted" title={t.hint}>
                 {t.label}<Info className="size-3.5 text-ink-subtle" aria-label={t.hint} />
               </p>
-              <p className="tabular mt-1 truncate text-xl font-semibold text-navy-900">{t.value}</p>
+              <p className="tabular mt-1 truncate text-xl font-semibold text-navy-900"><CountUp value={t.n} display={t.value} kind={t.kind} /></p>
             </CardContent>
           </Card>
         ))}
       </section>
 
-      <section aria-label="Quotation counts" className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
+      <section aria-label="Quotation counts" className="stagger mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
         {countTiles.map((t) => (
           <Card key={t.label}>
             <CardContent className="py-4">
               <p className="text-xs text-ink-muted" title={t.hint}>{t.label}</p>
-              <p className="tabular mt-1 text-2xl font-semibold text-navy-900">{t.value.toLocaleString("en-IN")}</p>
+              <p className="tabular mt-1 text-2xl font-semibold text-navy-900"><CountUp value={t.value} display={t.value.toLocaleString("en-IN")} /></p>
             </CardContent>
           </Card>
         ))}
@@ -137,7 +138,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <li key={s} className="grid grid-cols-[7.5rem_1fr_2.5rem] items-center gap-3 text-sm" title={`${QUOTATION_STATUS_META[s].label}: ${d.counts[s]}`}>
                     <span className="truncate text-ink-muted">{QUOTATION_STATUS_META[s].label}</span>
                     <span className="h-2.5 rounded-full bg-canvas">
-                      <span className="block h-full rounded-full bg-brand-600" style={{ width: `${(d.counts[s] / maxStatus) * 100}%` }} />
+                      <span className="block h-full origin-left animate-bar rounded-full bg-brand-600" style={{ width: `${(d.counts[s] / maxStatus) * 100}%` }} />
                     </span>
                     <span className="tabular text-right text-ink">{d.counts[s]}</span>
                   </li>
@@ -155,10 +156,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             {d.recent.length === 0 ? (
               <p className="py-6 text-center text-sm text-ink-muted">No quotations yet. They will appear here as soon as your team creates them.</p>
             ) : (
-              <ul className="divide-y divide-line">
+              <ul className="stagger divide-y divide-line">
                 {d.recent.map((q) => (
                   <li key={q.id}>
-                    <Link href={`/quotations/${q.id}`} className="flex items-center justify-between gap-3 py-3 hover:bg-canvas/60">
+                    <Link href={`/quotations/${q.id}`} className="flex items-center justify-between gap-3 py-3 transition-colors duration-150 hover:bg-canvas/60">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-ink">{q.number} · {q.title}</p>
                         <p className="truncate text-xs text-ink-muted">{q.customer} · {formatDate(q.date)}</p>

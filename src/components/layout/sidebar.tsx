@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { Menu, X } from "lucide-react";
 import { can, type OrgRole } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { LinkPending } from "@/components/motion/link-pending";
 import { Logo } from "./logo";
 import { NAV } from "./nav-config";
 
@@ -31,12 +32,13 @@ function NavLinks({ role, onNavigate }: { role: OrgRole; onNavigate?: () => void
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                        "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150",
                         active ? "bg-white/10 font-medium text-white" : "text-white/70 hover:bg-white/5 hover:text-white",
                       )}
                     >
-                      <Icon className="size-4" aria-hidden />
+                      <Icon className="size-4 transition-transform duration-200 ease-out group-hover:scale-110" aria-hidden />
                       {label}
+                      <LinkPending />
                     </Link>
                   </li>
                 );
@@ -60,10 +62,34 @@ export function Sidebar({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: Rea
 }
 
 export function MobileNav({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  // While closing, the drawer stays mounted until its slide-out animation ends.
+  const [closing, setClosing] = useState(false);
+  const setOpen = (next: boolean) => {
+    if (next) {
+      setClosing(false);
+      setOpenState(true);
+    } else if (open) {
+      setClosing(true);
+    }
+  };
+  const finishClose = () => {
+    if (!closing) return;
+    setClosing(false);
+    setOpenState(false);
+  };
+  // Safety net in case the browser never fires animationend.
+  useEffect(() => {
+    if (!closing) return;
+    const t = window.setTimeout(() => {
+      setClosing(false);
+      setOpenState(false);
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [closing]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setClosing(true);
     window.addEventListener("keydown", onKey);
     // Stop the page behind the drawer from scrolling while it is open.
     const overflow = document.body.style.overflow;
@@ -83,8 +109,11 @@ export function MobileNav({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: R
           this fixed-position drawer inside the 56px header bar. */}
       {open && createPortal(
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="absolute inset-0 bg-navy-950/50" onClick={() => setOpen(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-6 overflow-y-auto bg-navy-900 py-5">
+          <div className={cn("absolute inset-0 bg-navy-950/50", closing ? "animate-overlay-out" : "animate-overlay-in")} onClick={() => setOpen(false)} />
+          <div
+            className={cn("absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-6 overflow-y-auto bg-navy-900 py-5 shadow-2xl", closing ? "animate-drawer-out" : "animate-drawer-in")}
+            onAnimationEnd={(e) => e.target === e.currentTarget && finishClose()}
+          >
             <div className="flex items-center justify-between px-6">
               <Logo inverted />
               <button type="button" className="rounded-lg p-1.5 text-white/70 hover:bg-white/10" aria-label="Close menu" onClick={() => setOpen(false)}>

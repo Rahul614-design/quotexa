@@ -52,3 +52,214 @@
     @apply outline-2 outline-offset-2 outline-brand-600;
   }
 }
+
+/*
+ * Motion.
+ * Short, soft entrances (150-450ms, ease-out) and quick exits. Entrances use
+ * fill-mode "backwards" so no transform is left on an element afterwards:
+ * a leftover transform would trap position:fixed children (see the mobile
+ * drawer fix). Everything is switched off for prefers-reduced-motion below.
+ */
+@theme {
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-page: fade-up 0.4s var(--ease-out-soft) backwards;
+  --animate-fade-up: fade-up 0.45s var(--ease-out-soft) backwards;
+  --animate-fade-in: fade-in 0.3s ease-out backwards;
+  --animate-overlay-in: fade-in 0.2s ease-out;
+  --animate-overlay-out: fade-out 0.15s ease-in forwards;
+  --animate-dialog-in: dialog-in 0.25s var(--ease-out-soft);
+  --animate-dialog-out: dialog-out 0.15s ease-in forwards;
+  --animate-pop-in: pop-in 0.18s var(--ease-out-soft);
+  --animate-pop-out: pop-out 0.12s ease-in forwards;
+  --animate-drawer-in: drawer-in 0.3s var(--ease-out-soft);
+  --animate-drawer-out: drawer-out 0.2s ease-in forwards;
+  --animate-bar: grow-x 0.8s var(--ease-out-soft) 0.15s backwards;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes dialog-in {
+    from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  }
+  @keyframes dialog-out {
+    to { opacity: 0; transform: scale(0.97); }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+  }
+  @keyframes pop-out {
+    to { opacity: 0; transform: scale(0.97); }
+  }
+  @keyframes drawer-in {
+    from { transform: translateX(-100%); }
+  }
+  @keyframes drawer-out {
+    to { transform: translateX(-100%); }
+  }
+  @keyframes grow-x {
+    from { transform: scaleX(0); }
+  }
+  @keyframes shimmer {
+    from { background-position: 150% 0; }
+    to { background-position: -50% 0; }
+  }
+  @keyframes reveal-up {
+    from { opacity: 0; transform: translateY(16px) scale(0.99); }
+  }
+  @keyframes header-shadow {
+    to { box-shadow: 0 6px 20px -12px rgb(11 27 63 / 0.25); }
+  }
+  @keyframes ripple {
+    from { transform: scale(0); opacity: 0.35; }
+    to { transform: scale(1); opacity: 0; }
+  }
+  @keyframes drift-a {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(8%, 6%, 0) scale(1.08); }
+    100% { transform: translate3d(-4%, 10%, 0) scale(0.96); }
+  }
+  @keyframes drift-b {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(-10%, -4%, 0) scale(1.1); }
+    100% { transform: translate3d(6%, -8%, 0) scale(1); }
+  }
+  @keyframes drift-c {
+    0% { transform: translate3d(0, 0, 0) scale(0.95); }
+    100% { transform: translate3d(-6%, 8%, 0) scale(1.08); }
+  }
+}
+
+@layer utilities {
+  /* Cards and sections fade up as they scroll into view, where the browser
+     supports scroll-driven animations; elsewhere they are simply shown.
+     Declared before .stagger so a staggered entrance wins over this. */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+    /* The app header gains a soft shadow once the page is scrolled. */
+    .scroll-shadow {
+      animation: header-shadow linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 48px;
+    }
+  }
+
+  /* Children enter one after another: cards in a grid, items in a list. */
+  .stagger > * {
+    animation: fade-up 0.45s var(--ease-out-soft) backwards;
+  }
+  .stagger > :nth-child(2) { animation-delay: 40ms; }
+  .stagger > :nth-child(3) { animation-delay: 80ms; }
+  .stagger > :nth-child(4) { animation-delay: 120ms; }
+  .stagger > :nth-child(5) { animation-delay: 160ms; }
+  .stagger > :nth-child(6) { animation-delay: 200ms; }
+  .stagger > :nth-child(7) { animation-delay: 240ms; }
+  .stagger > :nth-child(n + 8) { animation-delay: 280ms; }
+
+  /* Table rows fade in quickly; later rows follow by a few milliseconds. */
+  .rows-in > tr {
+    animation: fade-in 0.3s ease-out backwards;
+  }
+  .rows-in > tr:nth-child(2) { animation-delay: 25ms; }
+  .rows-in > tr:nth-child(3) { animation-delay: 50ms; }
+  .rows-in > tr:nth-child(4) { animation-delay: 75ms; }
+  .rows-in > tr:nth-child(5) { animation-delay: 100ms; }
+  .rows-in > tr:nth-child(6) { animation-delay: 125ms; }
+  .rows-in > tr:nth-child(n + 7) { animation-delay: 150ms; }
+
+
+  /* Loading placeholders: a soft light sweep instead of blinking. */
+  .shimmer {
+    background-image: linear-gradient(90deg, rgb(226 232 240 / 0.7) 0%, rgb(241 245 249 / 0.9) 50%, rgb(226 232 240 / 0.7) 100%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+}
+
+@layer components {
+  /* Click ripple, added by <Ripple /> to anything marked data-ripple. */
+  .ripple {
+    position: absolute;
+    border-radius: 9999px;
+    background: currentColor;
+    pointer-events: none;
+    animation: ripple 0.55s ease-out forwards;
+  }
+
+  /*
+   * Soft moving colour in the background: three large blurred-looking
+   * gradient blobs that drift slowly. Pure gradients, no blur filter, so it
+   * stays cheap on phones. Use <AuroraBackground />.
+   */
+  .aurora {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .aurora > span {
+    position: absolute;
+    width: 60vmax;
+    height: 60vmax;
+    border-radius: 9999px;
+    will-change: transform;
+  }
+  .aurora > span:nth-child(1) {
+    top: -30vmax;
+    left: -15vmax;
+    background: radial-gradient(closest-side, var(--aurora-a, rgb(59 130 246 / 0.18)), transparent);
+    animation: drift-a 22s ease-in-out infinite alternate;
+  }
+  .aurora > span:nth-child(2) {
+    top: -20vmax;
+    right: -25vmax;
+    background: radial-gradient(closest-side, var(--aurora-b, rgb(56 189 248 / 0.16)), transparent);
+    animation: drift-b 26s ease-in-out infinite alternate;
+  }
+  .aurora > span:nth-child(3) {
+    bottom: -35vmax;
+    left: 25%;
+    background: radial-gradient(closest-side, var(--aurora-c, rgb(99 102 241 / 0.12)), transparent);
+    animation: drift-c 30s ease-in-out infinite alternate;
+  }
+  /* Faint dotted grid that fades out towards the edges. */
+  .dot-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: radial-gradient(rgb(11 27 63 / 0.08) 1px, transparent 1px);
+    background-size: 22px 22px;
+    mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, black 30%, transparent 80%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal,
+  .aurora > span {
+    animation: none !important;
+  }
+  .ripple {
+    display: none;
+  }
+}

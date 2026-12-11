@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { startNavProgress } from "@/components/motion/nav-progress";
 import { useEffect, useState, useTransition } from "react";
 import { Search, X } from "lucide-react";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -18,6 +19,7 @@ function useSetParam() {
       else sp.set(k, v);
     }
     sp.delete("page");
+    if (sp.toString() !== params.toString()) startNavProgress();
     startTransition(() => router.replace(`${pathname}${sp.size ? `?${sp}` : ""}`, { scroll: false }));
   };
   return { set, params, pending };

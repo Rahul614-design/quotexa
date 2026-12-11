@@ -10,7 +10,7 @@ const styles = {
 export function Alert({ tone = "info", children, className }: { tone?: keyof typeof styles; children: React.ReactNode; className?: string }) {
   const { box, Icon } = styles[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className={cn("flex gap-2 rounded-lg border px-3 py-2.5 text-sm", box, className)}>
+    <div role={tone === "error" ? "alert" : "status"} className={cn("flex gap-2 animate-fade-up rounded-lg border px-3 py-2.5 text-sm", box, className)}>
       <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div>{children}</div>
     </div>
