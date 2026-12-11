@@ -25,12 +25,12 @@ export function MonthlyRevenueChart({ months }: { months: Month[] }) {
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 8 }} barCategoryGap="28%">
           <CartesianGrid vertical={false} stroke="#E4E8F0" />
           <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#51607A" }} />
-          <YAxis tickLine={false} axisLine={false} width={56} tick={{ fontSize: 11, fill: "#51607A" }} tickFormatter={(v: number) => formatINRCompact(v)} />
+          <YAxis hide={empty} tickLine={false} axisLine={false} width={56} tick={{ fontSize: 11, fill: "#51607A" }} tickFormatter={(v: number) => formatINRCompact(v)} />
           <Tooltip cursor={{ fill: "#EFF5FF" }} content={<ChartTooltip />} />
           <Bar dataKey="value" name="Payments received" fill="#2563EB" radius={[4, 4, 0, 0]} maxBarSize={36} />
         </BarChart>
       </ResponsiveContainer>
-      {empty && <p className="absolute inset-0 flex items-center justify-center text-sm text-ink-muted">No payments received in the last 12 months yet.</p>}
+      {empty && <p className="absolute inset-0 flex items-center justify-center px-6 text-center"><span className="rounded-md bg-white px-3 py-1 text-sm text-ink-muted">No payments received in the last 12 months yet.</span></p>}
     </div>
   );
 }

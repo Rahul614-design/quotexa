@@ -11,4 +11,4 @@ export const THead = ({ className, ...p }: React.ComponentProps<"thead">) => <th
 export const TBody = ({ className, ...p }: React.ComponentProps<"tbody">) => <tbody className={cn("divide-y divide-line", className)} {...p} />;
 export const TR = ({ className, ...p }: React.ComponentProps<"tr">) => <tr className={cn("hover:bg-canvas/50", className)} {...p} />;
 export const TH = ({ className, ...p }: React.ComponentProps<"th">) => <th scope="col" className={cn("whitespace-nowrap px-4 py-2.5 font-medium", className)} {...p} />;
-export const TD = ({ className, ...p }: React.ComponentProps<"td">) => <td className={cn("px-4 py-3 align-middle", className)} {...p} />;
+export const TD = ({ className, ...p }: React.ComponentProps<"td">) => <td className={cn("px-4 py-3 align-middle [&.tabular]:whitespace-nowrap", className)} {...p} />;

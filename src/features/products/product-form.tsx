@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { COMMON_UNITS, GST_RATES } from "@/lib/india";
 import { createProduct, updateProduct } from "@/server/actions/products";
 import { AttributesEditor } from "./attributes-editor";
@@ -28,11 +28,11 @@ export type ProductFormValues = {
 export type CategoryOption = { id: string; label: string };
 
 export function ProductForm({ initial, categories }: { initial?: ProductFormValues; categories: CategoryOption[] }) {
-  const [state, action] = useActionState(initial?.id ? updateProduct : createProduct, null);
+  const [state, action, , actionOnReset] = useFormAction(initial?.id ? updateProduct : createProduct, null);
   const err = (n: string) => fieldError(state, n);
   const units = Array.from(new Set([...(initial ? [initial.unit] : []), ...COMMON_UNITS]));
   return (
-    <form action={action} className="grid gap-6" noValidate>
+    <form action={action} onReset={actionOnReset} className="grid gap-6" noValidate>
       <FormMessage state={state} />
       {initial?.id && <input type="hidden" name="id" value={initial.id} />}
       <Card>

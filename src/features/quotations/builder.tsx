@@ -259,8 +259,8 @@ export function QuotationBuilder({
                           {i.productId ? (
                             <div>
                               <Label className="text-xs">Unit price</Label>
-                              <p className="tabular h-10 content-center text-right text-sm">
-                                {lr && lr.unitPrice !== lr.listPrice ? (<><s className="mr-1 text-ink-subtle">{formatINR(lr.listPrice)}</s>{formatINR(lr.unitPrice)}</>) : formatINR(lr?.listPrice ?? listed)}
+                              <p className="tabular flex h-10 flex-col items-end justify-center whitespace-nowrap text-right text-sm leading-tight">
+                                {lr && lr.unitPrice !== lr.listPrice ? (<><s className="text-xs text-ink-subtle">{formatINR(lr.listPrice)}</s><span>{formatINR(lr.unitPrice)}</span></>) : formatINR(lr?.listPrice ?? listed)}
                               </p>
                             </div>
                           ) : (
@@ -281,9 +281,9 @@ export function QuotationBuilder({
                             </div>
                             {e("discountValue") && <p className="text-xs text-red-600">{e("discountValue")}</p>}
                           </div>
-                          <div className="col-span-2 text-right sm:col-span-1">
+                          <div className="text-right">
                             <Label className="text-xs">Amount</Label>
-                            <p className="tabular h-10 content-center text-sm font-medium">{lr ? formatINR(lr.taxableAmount) : "—"}</p>
+                            <p className="tabular h-10 content-center whitespace-nowrap text-sm font-medium">{lr ? formatINR(lr.taxableAmount) : "—"}</p>
                           </div>
                         </div>
                         {!i.productId && (

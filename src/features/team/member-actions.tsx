@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+
 import { NativeSelect } from "@/components/ui/input";
-import { SubmitButton } from "@/components/forms/form-parts";
+import { SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { ROLE_LABELS, type OrgRole } from "@/lib/permissions";
 import { changeMemberRole, resendInvitation, revokeInvitation, setMemberStatus } from "@/server/actions/team";
 import type { FormState } from "@/lib/action-result";
@@ -14,10 +14,10 @@ function InlineResult({ state }: { state: FormState<unknown> }) {
 }
 
 export function RoleSelect({ memberId, role, assignable }: { memberId: string; role: OrgRole; assignable: OrgRole[] }) {
-  const [state, action] = useActionState(changeMemberRole, null);
+  const [state, action, , actionOnReset] = useFormAction(changeMemberRole, null);
   const options = Array.from(new Set([role, ...assignable]));
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form action={action} onReset={actionOnReset} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="memberId" value={memberId} />
       <NativeSelect name="role" defaultValue={role} aria-label="Role" className="h-8 w-44 text-xs">
         {options.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
@@ -29,10 +29,10 @@ export function RoleSelect({ memberId, role, assignable }: { memberId: string; r
 }
 
 export function StatusToggle({ memberId, status }: { memberId: string; status: "active" | "disabled" }) {
-  const [state, action] = useActionState(setMemberStatus, null);
+  const [state, action, , actionOnReset] = useFormAction(setMemberStatus, null);
   const next = status === "active" ? "disabled" : "active";
   return (
-    <form action={action} className="flex items-center gap-2">
+    <form action={action} onReset={actionOnReset} className="flex items-center gap-2">
       <input type="hidden" name="memberId" value={memberId} />
       <input type="hidden" name="status" value={next} />
       <SubmitButton size="sm" variant={next === "disabled" ? "ghost" : "secondary"} className={next === "disabled" ? "text-red-600 hover:text-red-700" : undefined}>
@@ -44,14 +44,14 @@ export function StatusToggle({ memberId, status }: { memberId: string; status: "
 }
 
 export function InvitationActions({ id }: { id: string }) {
-  const [resendState, resend] = useActionState(resendInvitation, null);
-  const [revokeState, revoke] = useActionState(revokeInvitation, null);
+  const [resendState, resend, , resendOnReset] = useFormAction(resendInvitation, null);
+  const [revokeState, revoke, , revokeOnReset] = useFormAction(revokeInvitation, null);
   const shareUrl = resendState?.ok ? resendState.data.shareUrl : null;
   return (
     <div className="flex flex-col items-stretch gap-2 sm:items-end">
       <div className="flex flex-wrap items-center justify-end gap-1">
-        <form action={resend}><input type="hidden" name="id" value={id} /><SubmitButton size="sm" variant="ghost">Resend</SubmitButton></form>
-        <form action={revoke}><input type="hidden" name="id" value={id} /><SubmitButton size="sm" variant="ghost" className="text-red-600 hover:text-red-700">Revoke</SubmitButton></form>
+        <form action={resend} onReset={resendOnReset}><input type="hidden" name="id" value={id} /><SubmitButton size="sm" variant="ghost">Resend</SubmitButton></form>
+        <form action={revoke} onReset={revokeOnReset}><input type="hidden" name="id" value={id} /><SubmitButton size="sm" variant="ghost" className="text-red-600 hover:text-red-700">Revoke</SubmitButton></form>
         {!shareUrl && <InlineResult state={resendState ?? revokeState} />}
       </div>
       {shareUrl && (

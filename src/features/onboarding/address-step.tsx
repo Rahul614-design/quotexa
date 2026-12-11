@@ -1,17 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
+
 import { Input, NativeSelect } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { INDIAN_STATES } from "@/lib/india";
 import { saveAddress } from "@/server/actions/organization";
 import type { OnboardingOrg } from "./steps";
 
 export function AddressStep({ org, returnTo }: { org: OnboardingOrg; returnTo?: "settings" }) {
-  const [state, action] = useActionState(saveAddress, null);
+  const [state, action, , actionOnReset] = useFormAction(saveAddress, null);
   const err = (n: string) => fieldError(state, n);
   return (
-    <form action={action} className="flex flex-col gap-4" noValidate>
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4" noValidate>
       <FormMessage state={state} />
       {returnTo && <input type="hidden" name="return" value={returnTo} />}
       <Field label="Address line 1" htmlFor="addressLine1" error={err("addressLine1")}>

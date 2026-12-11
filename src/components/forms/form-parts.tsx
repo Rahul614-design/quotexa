@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useActionState, useCallback, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -8,6 +8,26 @@ import { Alert } from "@/components/ui/alert";
 import { Label } from "@/components/ui/input";
 import type { FormState } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
+
+/**
+ * useActionState for forms that keeps what the person typed when the action
+ * fails. React resets a <form action> after every submission, which wiped
+ * every field whenever validation failed. Pass the returned onReset to the
+ * form: it cancels that reset when the result was an error, and lets it
+ * happen after a success (so "add" forms still clear).
+ */
+export function useFormAction<S, P>(fn: (prev: Awaited<S>, payload: P) => S | Promise<S>, initial: Awaited<S>) {
+  const failed = useRef(false);
+  const [state, action, pending] = useActionState(async (prev: Awaited<S>, payload: P) => {
+    const result = await fn(prev, payload);
+    failed.current = !!result && typeof result === "object" && "ok" in result && (result as { ok: unknown }).ok === false;
+    return result;
+  }, initial);
+  const onReset = useCallback((e: React.FormEvent<HTMLFormElement>) => {
+    if (failed.current) e.preventDefault();
+  }, []);
+  return [state, action, pending, onReset] as const;
+}
 
 /** Submit button that disables itself and shows progress while the action runs. */
 export function SubmitButton({ children, pendingLabel, ...props }: ButtonProps & { pendingLabel?: string }) {

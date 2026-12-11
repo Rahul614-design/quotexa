@@ -1,18 +1,18 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Check, Copy, Send, ShieldCheck } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { submitForApproval } from "@/server/actions/approvals";
 import { revokeQuotationLinks, shareQuotation } from "@/server/actions/sharing";
 
 export function SubmitForApproval({ id }: { id: string }) {
-  const [state, action] = useActionState(submitForApproval, null);
+  const [state, action, , actionOnReset] = useFormAction(submitForApproval, null);
   return (
-    <form action={action} className="flex flex-col items-end gap-2">
+    <form action={action} onReset={actionOnReset} className="flex flex-col items-end gap-2">
       <input type="hidden" name="id" value={id} />
       <SubmitButton size="sm" variant="secondary" pendingLabel="Submitting…"><ShieldCheck className="size-4" /> Submit for approval</SubmitButton>
       {state && <FormMessage state={state} />}
@@ -22,7 +22,7 @@ export function SubmitForApproval({ id }: { id: string }) {
 
 export function SendQuotation({ id, label, hasEmail, emailReady }: { id: string; label: string; hasEmail: boolean; emailReady: boolean }) {
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState(shareQuotation, null);
+  const [state, action, , actionOnReset] = useFormAction(shareQuotation, null);
   const [copied, setCopied] = useState(false);
   const data = state?.ok ? state.data : null;
   return (
@@ -30,7 +30,7 @@ export function SendQuotation({ id, label, hasEmail, emailReady }: { id: string;
       <DialogTrigger asChild><Button size="sm"><Send className="size-4" /> {label}</Button></DialogTrigger>
       <DialogContent title={data ? "Quotation sent" : "Send to customer"} description={data ? "Share this link with your customer. Only the newest link works." : "The customer gets a private link to view, download, accept or ask for changes. No login needed."}>
         {!data ? (
-          <form action={action} className="grid gap-4">
+          <form action={action} onReset={actionOnReset} className="grid gap-4">
             <input type="hidden" name="id" value={id} />
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="email" defaultChecked={hasEmail && emailReady} disabled={!hasEmail || !emailReady} className="mt-0.5 size-4 accent-brand-600" />

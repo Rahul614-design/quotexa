@@ -26,14 +26,14 @@ export function MonthlyReportChart({ rows }: { rows: Row[] }) {
         <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 8 }} barCategoryGap="24%" barGap={2}>
           <CartesianGrid vertical={false} stroke="#E4E8F0" />
           <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#51607A" }} />
-          <YAxis tickLine={false} axisLine={false} width={56} tick={{ fontSize: 11, fill: "#51607A" }} tickFormatter={(v: number) => formatINRCompact(v)} />
+          <YAxis hide={empty} tickLine={false} axisLine={false} width={56} tick={{ fontSize: 11, fill: "#51607A" }} tickFormatter={(v: number) => formatINRCompact(v)} />
           <Tooltip cursor={{ fill: "#EFF5FF" }} content={<Tip />} />
           <Legend verticalAlign="top" align="right" iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12, color: "#51607A", paddingBottom: 8 }} />
           <Bar dataKey="accepted" name="Accepted value" fill="#2563EB" radius={[4, 4, 0, 0]} maxBarSize={28} />
           <Bar dataKey="collected" name="Payments received" fill="#0D9488" radius={[4, 4, 0, 0]} maxBarSize={28} />
         </BarChart>
       </ResponsiveContainer>
-      {empty && <p className="absolute inset-0 flex items-center justify-center text-sm text-ink-muted">Nothing accepted or received in this range.</p>}
+      {empty && <p className="absolute inset-0 flex items-center justify-center px-6 text-center"><span className="rounded-md bg-white px-3 py-1 text-sm text-ink-muted">Nothing accepted or received in this range.</span></p>}
     </div>
   );
 }

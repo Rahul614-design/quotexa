@@ -1,12 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { ImageUp } from "lucide-react";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { uploadLogo } from "@/server/actions/organization";
 
 export function LogoStep({ currentUrl, returnTo }: { currentUrl: string | null; returnTo?: "settings" }) {
-  const [state, action] = useActionState(uploadLogo, null);
+  const [state, action, , actionOnReset] = useFormAction(uploadLogo, null);
   const [preview, setPreview] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -29,7 +29,7 @@ export function LogoStep({ currentUrl, returnTo }: { currentUrl: string | null; 
 
   const shown = preview ?? currentUrl;
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-5">
       <FormMessage state={state} />
       {returnTo && <input type="hidden" name="return" value={returnTo} />}
       <label htmlFor="logo" className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-card border border-dashed border-line bg-canvas px-6 py-10 text-center hover:border-brand-500">

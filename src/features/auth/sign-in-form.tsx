@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+
 import { Input } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { signIn } from "@/server/actions/auth";
 
 export function SignInForm({ next, defaultEmail }: { next?: string; defaultEmail?: string }) {
-  const [state, action] = useActionState(signIn, null);
+  const [state, action, , actionOnReset] = useFormAction(signIn, null);
   return (
-    <form action={action} className="flex flex-col gap-4" noValidate>
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4" noValidate>
       <FormMessage state={state} />
       <input type="hidden" name="next" value={next ?? ""} />
       <Field label="Email" htmlFor="email" error={fieldError(state, "email")}>

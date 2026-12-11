@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { Badge } from "@/components/ui/badge";
 import { formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -12,14 +12,14 @@ import { cancelPlan, choosePlan } from "@/server/actions/billing";
 export type PlanCard = { id: string; name: string; description: string | null; priceMonthly: string; priceYearly: string; limits: string[]; features: string[]; current: boolean; pending: boolean };
 
 function Choose({ plan, cycle, canChange }: { plan: PlanCard; cycle: "monthly" | "yearly"; canChange: boolean }) {
-  const [state, action] = useActionState(choosePlan, null);
+  const [state, action, , actionOnReset] = useFormAction(choosePlan, null);
   useEffect(() => {
     if (state?.ok && state.data.checkoutUrl) window.location.assign(state.data.checkoutUrl);
   }, [state]);
   const price = Number(cycle === "yearly" ? plan.priceYearly : plan.priceMonthly);
   if (!canChange) return null;
   return (
-    <form action={action} className="grid gap-2">
+    <form action={action} onReset={actionOnReset} className="grid gap-2">
       <input type="hidden" name="planId" value={plan.id} />
       <input type="hidden" name="cycle" value={cycle} />
       <SubmitButton variant={plan.current ? "secondary" : "primary"} disabled={plan.current && price === 0} pendingLabel="Please wait…">

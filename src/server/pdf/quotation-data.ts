@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { detectImageType } from "@/server/files";
+import { stateName } from "@/lib/india";
 
 export type PdfLine = { name: string; description: string | null; sku: string | null; hsn_sac: string | null; unit: string; quantity: string; list_price: string; taxable_amount: string; tax_rate: string; tax_amount: string; line_total: string; is_optional: boolean };
 export type PdfData = {
@@ -16,7 +17,7 @@ export type PdfData = {
 };
 
 const addr = (a: Record<string, string | null> | null | undefined, state?: string | null) =>
-  a ? [a.line1, a.line2, a.city, state ?? a.state_code, a.postal_code].filter(Boolean).join(", ") : "";
+  a ? [a.line1, a.line2, a.city, state ?? stateName(a.state_code) ?? a.state_code, a.postal_code].filter(Boolean).join(", ") : "";
 
 /**
  * Loads what a quotation PDF shows. `client` is either the user's own client
@@ -68,7 +69,7 @@ export async function loadQuotationPdfData(client: SupabaseClient, organizationI
   return {
     org: {
       name: org.name, legal_name: org.legal_name, gstin: org.gstin, pan: org.pan, email: org.email, phone: org.phone, website: org.website, logo,
-      address: [org.address_line1, org.address_line2, org.city, org.state, org.postal_code].filter(Boolean).join(", "),
+      address: [org.address_line1, org.address_line2, org.city, org.state || stateName(org.state_code), org.postal_code].filter(Boolean).join(", "),
     },
     settings: { brand_color: settings?.brand_color ?? "#2563EB", signature_label: settings?.signature_label ?? "Authorised Signatory" },
     q: Object.fromEntries(Object.entries(quotation).map(([k, v]) => [k, s(v)])),

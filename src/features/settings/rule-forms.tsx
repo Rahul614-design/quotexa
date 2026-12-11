@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
-import { Field, FormMessage, SubmitButton, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -12,23 +12,23 @@ import { deleteApprovalRule, deletePricingRule, saveApprovalRule, savePricingRul
 
 function useDialogForm(action: typeof saveApprovalRule) {
   const [open, setOpen] = useState(false);
-  const [state, formAction] = useActionState(action, null);
+  const [state, formAction, , formActionOnReset] = useFormAction(action, null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close after a successful submit
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
-  return { open, setOpen, state, formAction };
+  return { open, setOpen, state, formAction, formActionOnReset };
 }
 
 export type ApprovalRule = { id: string; name: string; condition_type: string; threshold: string; level: number; approver_role: string; mode: string; is_active: boolean };
 
 export function ApprovalRuleDialog({ rule }: { rule?: ApprovalRule }) {
-  const { open, setOpen, state, formAction } = useDialogForm(saveApprovalRule);
+  const { open, setOpen, state, formAction, formActionOnReset } = useDialogForm(saveApprovalRule);
   const e = (n: string) => fieldError(state, n);
   const k = rule?.id ?? "new";
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{rule ? <Button size="sm" variant="ghost"><Pencil className="size-4" /> Edit</Button> : <Button><Plus className="size-4" /> New rule</Button>}</DialogTrigger>
       <DialogContent title={rule ? "Edit approval rule" : "New approval rule"} description="When a quotation meets the condition, it must be approved before it can be sent.">
-        <form action={formAction} className="grid gap-4">
+        <form action={formAction} onReset={formActionOnReset} className="grid gap-4">
           {rule && <input type="hidden" name="id" value={rule.id} />}
           <Field label="Name" htmlFor={`n-${k}`} error={e("name")}><Input id={`n-${k}`} name="name" defaultValue={rule?.name ?? ""} placeholder="e.g. Big discounts need a manager" required /></Field>
           <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
@@ -60,7 +60,7 @@ export type PricingRule = {
 type Opt = { id: string; label: string };
 
 export function PricingRuleDialog({ rule, categories, products, customers }: { rule?: PricingRule; categories: Opt[]; products: Opt[]; customers: Opt[] }) {
-  const { open, setOpen, state, formAction } = useDialogForm(savePricingRule);
+  const { open, setOpen, state, formAction, formActionOnReset } = useDialogForm(savePricingRule);
   const [scope, setScope] = useState(rule?.scope ?? "all");
   const e = (n: string) => fieldError(state, n);
   const k = rule?.id ?? "new";
@@ -69,7 +69,7 @@ export function PricingRuleDialog({ rule, categories, products, customers }: { r
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{rule ? <Button size="sm" variant="ghost"><Pencil className="size-4" /> Edit</Button> : <Button><Plus className="size-4" /> New rule</Button>}</DialogTrigger>
       <DialogContent title={rule ? "Edit pricing rule" : "New pricing rule"} description="Discounts applied automatically when quotations are priced.">
-        <form action={formAction} className="grid gap-4">
+        <form action={formAction} onReset={formActionOnReset} className="grid gap-4">
           {rule && <input type="hidden" name="id" value={rule.id} />}
           <Field label="Name" htmlFor={`pn-${k}`} error={e("name")}><Input id={`pn-${k}`} name="name" defaultValue={rule?.name ?? ""} placeholder="e.g. 5% off for 10 or more" required /></Field>
           <div className="grid gap-4 sm:grid-cols-2">

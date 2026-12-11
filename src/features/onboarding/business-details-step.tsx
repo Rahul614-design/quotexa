@@ -1,17 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
+
 import { Input } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { saveBusinessDetails } from "@/server/actions/organization";
 import type { OnboardingOrg } from "./steps";
 
 export function BusinessDetailsStep({ org, creating, returnTo }: { org: OnboardingOrg | null; creating: boolean; returnTo?: "settings" }) {
-  const [state, action] = useActionState(saveBusinessDetails, null);
+  const [state, action, , actionOnReset] = useFormAction(saveBusinessDetails, null);
   const err = (n: string) => fieldError(state, n);
   const d = creating ? null : org;
   return (
-    <form action={action} className="flex flex-col gap-4" noValidate>
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4" noValidate>
       <FormMessage state={state} />
       <input type="hidden" name="mode" value={creating ? "create" : "update"} />
       {returnTo && <input type="hidden" name="return" value={returnTo} />}

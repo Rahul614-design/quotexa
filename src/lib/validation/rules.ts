@@ -19,6 +19,9 @@ export const approvalRuleSchema = z.object({
   approverRole: z.enum(["owner", "admin", "manager"]),
   mode: z.enum(["sequential", "parallel"]),
   isActive: on,
+}).refine((d) => d.conditionType === "grand_total_above" || (Number(d.threshold) >= (d.conditionType === "margin_percent_below" ? -100 : 0) && Number(d.threshold) <= 100), {
+  path: ["threshold"],
+  message: "Enter a percentage between 0 and 100",
 });
 
 export const pricingRuleSchema = z
