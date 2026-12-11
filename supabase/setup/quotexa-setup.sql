@@ -1,6 +1,4 @@
 -- Quotexa: complete database setup in one file, for pasting into the Supabase SQL Editor.
--- Generated from supabase/migrations/*.sql and supabase/seed.sql. Run it ONCE on a new, empty project.
--- Developers should use 'supabase db push' instead. Regenerate with: npm run db:bundle
 
 -- ===== supabase/migrations/20261210000100_foundation.sql =====
 -- Quotexa foundation: shared types, trigger helpers and the private schema.
@@ -1866,6 +1864,1552 @@ begin
     raise exception 'RLS is not enabled on: %', v_missing;
   end if;
 end $$;
+
+-- ===== supabase/migrations/20261211000100_quotation_functions.sql =====
+-- Phase 4: atomic quotation writes.
+--
+-- The application computes prices with its pricing engine (from catalogue
+-- prices and rules it loads itself), checks permissions, and then calls these
+-- functions with the service role. Each call is one transaction, so a
+-- quotation, its lines, its charges, its number and its version history are
+-- always written together or not at all.
+--
+-- Browser roles cannot execute these functions.
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+
+-- Full snapshot of a quotation (row, lines, charges) for version history.
+create or replace function private.quotation_snapshot(p_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'quotation', to_jsonb(q),
+    'items', coalesce((select jsonb_agg(to_jsonb(i) order by i.position) from public.quotation_items i where i.quotation_id = q.id), '[]'::jsonb),
+    'charges', coalesce((select jsonb_agg(to_jsonb(c) order by c.position) from public.quotation_charges c where c.quotation_id = q.id), '[]'::jsonb)
+  )
+  from public.quotations q
+  where q.id = p_id;
+$$;
+
+-- Formats a quotation number. Tokens: {prefix} {fy} {yyyy} {mm} {seq}.
+create or replace function private.format_quotation_number(p_format text, p_prefix text, p_date date, p_seq int, p_padding int)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_start int := case when extract(month from p_date) >= 4 then extract(year from p_date)::int else extract(year from p_date)::int - 1 end;
+  v_fy text := v_start::text || '-' || lpad(((v_start + 1) % 100)::text, 2, '0');
+  v_seq text := case when length(p_seq::text) >= p_padding then p_seq::text else lpad(p_seq::text, p_padding, '0') end;
+  v_out text;
+begin
+  v_out := replace(p_format, '{prefix}', coalesce(p_prefix, ''));
+  v_out := replace(v_out, '{fy}', v_fy);
+  v_out := replace(v_out, '{yyyy}', to_char(p_date, 'YYYY'));
+  v_out := replace(v_out, '{mm}', to_char(p_date, 'MM'));
+  v_out := replace(v_out, '{seq}', v_seq);
+  -- A format starting with an empty prefix should not start with a separator.
+  return nullif(btrim(v_out, '/- '), '');
+end;
+$$;
+
+-- Replaces a quotation's lines and charges from the JSON arrays.
+create or replace function private.replace_quotation_lines(p_org uuid, p_id uuid, p_items jsonb, p_charges jsonb)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  delete from public.quotation_items where quotation_id = p_id and organization_id = p_org;
+  delete from public.quotation_charges where quotation_id = p_id and organization_id = p_org;
+
+  insert into public.quotation_items (
+    organization_id, quotation_id, position, product_id, variant_id, name, description, sku, unit, hsn_sac,
+    is_optional, quantity, list_price, unit_price, cost_price, discount_type, discount_value, discount_amount,
+    quote_discount_share, applied_rules, taxable_amount, tax_rate, cgst_amount, sgst_amount, igst_amount,
+    tax_amount, line_total
+  )
+  select p_org, p_id, x.position, x.product_id, x.variant_id, x.name, x.description, x.sku, x.unit, x.hsn_sac,
+    coalesce(x.is_optional, false), x.quantity, x.list_price, x.unit_price, coalesce(x.cost_price, 0), x.discount_type,
+    coalesce(x.discount_value, 0), coalesce(x.discount_amount, 0), coalesce(x.quote_discount_share, 0),
+    coalesce(x.applied_rules, '[]'::jsonb), x.taxable_amount, x.tax_rate, x.cgst_amount, x.sgst_amount,
+    x.igst_amount, x.tax_amount, x.line_total
+  from jsonb_to_recordset(coalesce(p_items, '[]'::jsonb)) as x(
+    position int, product_id uuid, variant_id uuid, name text, description text, sku text, unit text, hsn_sac text,
+    is_optional boolean, quantity numeric, list_price numeric, unit_price numeric, cost_price numeric,
+    discount_type public.discount_type, discount_value numeric, discount_amount numeric, quote_discount_share numeric,
+    applied_rules jsonb, taxable_amount numeric, tax_rate numeric, cgst_amount numeric, sgst_amount numeric,
+    igst_amount numeric, tax_amount numeric, line_total numeric
+  );
+
+  insert into public.quotation_charges (organization_id, quotation_id, kind, label, amount, tax_rate, tax_amount, position)
+  select p_org, p_id, x.kind, x.label, x.amount, x.tax_rate, x.tax_amount, x.position
+  from jsonb_to_recordset(coalesce(p_charges, '[]'::jsonb)) as x(
+    kind public.charge_kind, label text, amount numeric, tax_rate numeric, tax_amount numeric, position int
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- save_quotation: create or update, with numbering, usage limits and versions
+-- ---------------------------------------------------------------------------
+create or replace function public.save_quotation(p_org uuid, p_actor uuid, p jsonb)
+returns table (id uuid, number text, lock_version int, version int, status public.quotation_status)
+language plpgsql
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_id uuid := nullif(p ->> 'id', '')::uuid;
+  v_settings public.organization_settings;
+  v_existing public.quotations;
+  v_number text := nullif(btrim(coalesce(p ->> 'manual_number', '')), '');
+  v_seq int;
+  v_limit bigint;
+  v_used int;
+  v_period date := date_trunc('month', (now() at time zone 'Asia/Kolkata'))::date;
+  v_quote_date date := coalesce(nullif(p ->> 'quote_date', '')::date, (now() at time zone 'Asia/Kolkata')::date);
+  v_tries int := 0;
+  t jsonb := p -> 'totals';
+begin
+  if v_id is null then
+    -- Plan limit on quotations created per calendar month (India time).
+    v_limit := public.org_plan_limit(p_org, 'max_quotations_per_month');
+    if v_limit is not null then
+      select coalesce(u.quotations_created, 0) into v_used
+      from public.subscription_usage u where u.organization_id = p_org and u.period_start = v_period;
+      if coalesce(v_used, 0) + 1 > v_limit then
+        raise exception 'Your plan allows % quotations a month. Upgrade your plan to create more.', v_limit
+          using errcode = 'check_violation', hint = 'plan_limit:max_quotations_per_month';
+      end if;
+    end if;
+
+    -- Lock the settings row: numbers are handed out one at a time.
+    select * into v_settings from public.organization_settings s where s.organization_id = p_org for update;
+    if not found then
+      raise exception 'Organization settings are missing' using errcode = 'P0002';
+    end if;
+    if v_number is not null and not v_settings.allow_manual_numbering then
+      raise exception 'Manual quotation numbers are turned off in settings' using errcode = '22023';
+    end if;
+    if v_number is not null and exists (select 1 from public.quotations q where q.organization_id = p_org and q.number = v_number) then
+      raise exception 'Quotation number % is already used', v_number using errcode = '22023';
+    end if;
+
+    if v_number is null then
+      v_seq := v_settings.next_quotation_number;
+      loop
+        v_number := private.format_quotation_number(v_settings.quotation_number_format, v_settings.quotation_prefix, v_quote_date, v_seq, v_settings.quotation_seq_padding);
+        exit when not exists (select 1 from public.quotations q where q.organization_id = p_org and q.number = v_number);
+        v_seq := v_seq + 1;
+        v_tries := v_tries + 1;
+        if v_tries > 1000 then
+          raise exception 'Could not find a free quotation number' using errcode = 'P0001';
+        end if;
+      end loop;
+      update public.organization_settings s set next_quotation_number = v_seq + 1 where s.organization_id = p_org;
+    end if;
+
+    insert into public.quotations (
+      organization_id, number, title, customer_id, owner_id, quote_date, valid_until, place_of_supply_state,
+      is_inter_state, prices_include_tax, discount_type, discount_value, subtotal, discount_total, charges_total,
+      taxable_total, cgst_total, sgst_total, igst_total, tax_total, round_off, grand_total, cost_total,
+      gross_profit, margin_percent, effective_discount_percent, terms, payment_terms, notes, internal_notes,
+      duplicated_from, created_by
+    ) values (
+      p_org, v_number, p ->> 'title', (p ->> 'customer_id')::uuid, (p ->> 'owner_id')::uuid, v_quote_date,
+      (p ->> 'valid_until')::date, nullif(p ->> 'place_of_supply_state', ''), coalesce((p ->> 'is_inter_state')::boolean, false),
+      coalesce((p ->> 'prices_include_tax')::boolean, false), nullif(p ->> 'discount_type', '')::public.discount_type,
+      coalesce((p ->> 'discount_value')::numeric, 0), (t ->> 'subtotal')::numeric, (t ->> 'discount_total')::numeric,
+      (t ->> 'charges_total')::numeric, (t ->> 'taxable_total')::numeric, (t ->> 'cgst_total')::numeric,
+      (t ->> 'sgst_total')::numeric, (t ->> 'igst_total')::numeric, (t ->> 'tax_total')::numeric,
+      (t ->> 'round_off')::numeric, (t ->> 'grand_total')::numeric, (t ->> 'cost_total')::numeric,
+      (t ->> 'gross_profit')::numeric, nullif(t ->> 'margin_percent', '')::numeric,
+      (t ->> 'effective_discount_percent')::numeric, p ->> 'terms', p ->> 'payment_terms', p ->> 'notes',
+      p ->> 'internal_notes', nullif(p ->> 'duplicated_from', '')::uuid, p_actor
+    )
+    returning quotations.id into v_id;
+
+    insert into public.subscription_usage as u (organization_id, period_start, quotations_created)
+    values (p_org, v_period, 1)
+    on conflict (organization_id, period_start) do update set quotations_created = u.quotations_created + 1;
+  else
+    select * into v_existing from public.quotations q where q.id = v_id and q.organization_id = p_org and q.deleted_at is null for update;
+    if not found then
+      raise exception 'Quotation not found' using errcode = 'P0002';
+    end if;
+    if v_existing.status in ('accepted', 'rejected', 'expired', 'cancelled') then
+      raise exception 'This quotation is % and can no longer be edited. Duplicate it to make a new one.', replace(v_existing.status::text, '_', ' ')
+        using errcode = '22023';
+    end if;
+    if v_existing.lock_version <> coalesce((p ->> 'lock_version')::int, -1) then
+      raise exception 'Someone else changed this quotation while you were editing. Reload to see their changes.'
+        using errcode = '22023', hint = 'conflict';
+    end if;
+
+    -- Editing a quotation that has left draft keeps the old one as a version
+    -- and starts a new version in draft, which must be approved/sent again.
+    if v_existing.status <> 'draft' then
+      insert into public.quotation_versions (organization_id, quotation_id, version, snapshot, reason, created_by)
+      values (p_org, v_id, v_existing.version, private.quotation_snapshot(v_id), coalesce(nullif(p ->> 'version_reason', ''), 'Edited after ' || replace(v_existing.status::text, '_', ' ')), p_actor)
+      on conflict (quotation_id, version) do nothing;
+    end if;
+
+    update public.quotations q set
+      title = p ->> 'title',
+      customer_id = (p ->> 'customer_id')::uuid,
+      owner_id = (p ->> 'owner_id')::uuid,
+      quote_date = v_quote_date,
+      valid_until = (p ->> 'valid_until')::date,
+      place_of_supply_state = nullif(p ->> 'place_of_supply_state', ''),
+      is_inter_state = coalesce((p ->> 'is_inter_state')::boolean, false),
+      prices_include_tax = coalesce((p ->> 'prices_include_tax')::boolean, false),
+      discount_type = nullif(p ->> 'discount_type', '')::public.discount_type,
+      discount_value = coalesce((p ->> 'discount_value')::numeric, 0),
+      subtotal = (t ->> 'subtotal')::numeric,
+      discount_total = (t ->> 'discount_total')::numeric,
+      charges_total = (t ->> 'charges_total')::numeric,
+      taxable_total = (t ->> 'taxable_total')::numeric,
+      cgst_total = (t ->> 'cgst_total')::numeric,
+      sgst_total = (t ->> 'sgst_total')::numeric,
+      igst_total = (t ->> 'igst_total')::numeric,
+      tax_total = (t ->> 'tax_total')::numeric,
+      round_off = (t ->> 'round_off')::numeric,
+      grand_total = (t ->> 'grand_total')::numeric,
+      cost_total = (t ->> 'cost_total')::numeric,
+      gross_profit = (t ->> 'gross_profit')::numeric,
+      margin_percent = nullif(t ->> 'margin_percent', '')::numeric,
+      effective_discount_percent = (t ->> 'effective_discount_percent')::numeric,
+      terms = p ->> 'terms',
+      payment_terms = p ->> 'payment_terms',
+      notes = p ->> 'notes',
+      internal_notes = p ->> 'internal_notes',
+      lock_version = q.lock_version + 1,
+      version = case when v_existing.status <> 'draft' then q.version + 1 else q.version end,
+      status = 'draft',
+      submitted_at = case when v_existing.status <> 'draft' then null else q.submitted_at end,
+      approved_at = case when v_existing.status <> 'draft' then null else q.approved_at end
+    where q.id = v_id;
+  end if;
+
+  perform private.replace_quotation_lines(p_org, v_id, p -> 'items', p -> 'charges');
+
+  return query select q.id, q.number, q.lock_version, q.version, q.status from public.quotations q where q.id = v_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- transition_quotation: status changes that do not involve approvals
+-- ---------------------------------------------------------------------------
+create or replace function public.transition_quotation(p_org uuid, p_id uuid, p_actor uuid, p_to public.quotation_status, p_reason text default null)
+returns public.quotation_status
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_q public.quotations;
+  v_ok boolean;
+begin
+  select * into v_q from public.quotations q where q.id = p_id and q.organization_id = p_org and q.deleted_at is null for update;
+  if not found then
+    raise exception 'Quotation not found' using errcode = 'P0002';
+  end if;
+  if v_q.status = p_to then
+    return v_q.status;
+  end if;
+
+  v_ok := case p_to
+    when 'sent' then v_q.status in ('draft', 'approved') and v_q.approval_state in ('not_required', 'approved')
+    when 'viewed' then v_q.status = 'sent'
+    when 'accepted' then v_q.status in ('sent', 'viewed', 'approved')
+    when 'rejected' then v_q.status in ('sent', 'viewed', 'approved')
+    when 'expired' then v_q.status in ('sent', 'viewed', 'approved')
+    when 'cancelled' then v_q.status in ('draft', 'pending_approval', 'approved', 'sent', 'viewed')
+    else false
+  end;
+  if not v_ok then
+    raise exception 'A % quotation cannot be marked as %', replace(v_q.status::text, '_', ' '), replace(p_to::text, '_', ' ')
+      using errcode = '22023';
+  end if;
+  if p_to = 'sent' and v_q.approval_state = 'pending' then
+    raise exception 'This quotation is waiting for approval' using errcode = '22023';
+  end if;
+
+  update public.quotations q set
+    status = p_to,
+    sent_at = case when p_to = 'sent' then coalesce(q.sent_at, now()) else q.sent_at end,
+    first_viewed_at = case when p_to = 'viewed' then coalesce(q.first_viewed_at, now()) else q.first_viewed_at end,
+    accepted_at = case when p_to = 'accepted' then now() else q.accepted_at end,
+    rejected_at = case when p_to = 'rejected' then now() else q.rejected_at end,
+    rejection_reason = case when p_to = 'rejected' then p_reason else q.rejection_reason end,
+    cancelled_at = case when p_to = 'cancelled' then now() else q.cancelled_at end,
+    lock_version = q.lock_version + 1
+  where q.id = p_id;
+
+  -- Keep a copy of exactly what the customer received.
+  if p_to = 'sent' then
+    insert into public.quotation_versions (organization_id, quotation_id, version, snapshot, reason, created_by)
+    values (p_org, p_id, v_q.version, private.quotation_snapshot(p_id), 'Sent to customer', p_actor)
+    on conflict (quotation_id, version) do nothing;
+  end if;
+  return p_to;
+end;
+$$;
+
+revoke all on function private.quotation_snapshot(uuid) from public;
+revoke all on function private.format_quotation_number(text, text, date, int, int) from public;
+revoke all on function private.replace_quotation_lines(uuid, uuid, jsonb, jsonb) from public;
+revoke all on function public.save_quotation(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.transition_quotation(uuid, uuid, uuid, public.quotation_status, text) from public, anon, authenticated;
+grant usage on schema private to service_role;
+grant execute on function private.quotation_snapshot(uuid) to service_role;
+grant execute on function private.format_quotation_number(text, text, date, int, int) to service_role;
+grant execute on function private.replace_quotation_lines(uuid, uuid, jsonb, jsonb) to service_role;
+grant execute on function public.save_quotation(uuid, uuid, jsonb) to service_role;
+grant execute on function public.transition_quotation(uuid, uuid, uuid, public.quotation_status, text) to service_role;
+
+-- Let the Data API see the new functions straight away.
+notify pgrst, 'reload schema';
+
+-- ===== supabase/migrations/20261211000200_approvals_portal.sql =====
+-- Phase 5: approval engine, customer portal responses, expiry.
+--
+-- Like save_quotation(), these functions are called by the server with the
+-- service role after it has checked who the caller is. Each is one
+-- transaction. Browser roles cannot execute them.
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+create or replace function private.role_rank(p_role public.org_role)
+returns int
+language sql
+immutable
+set search_path = ''
+as $$
+  select case p_role when 'owner' then 4 when 'admin' then 3 when 'manager' then 2 else 1 end;
+$$;
+
+-- The numbers approval rules look at. These are the only things that can
+-- change whether approval is needed, so edits that leave them unchanged
+-- (title, dates, terms, notes) keep an existing approval.
+create or replace function private.quotation_metrics(p_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'discount_percent', q.effective_discount_percent,
+    'margin_percent', q.margin_percent,
+    'grand_total', q.grand_total,
+    'max_line_discount_percent', coalesce((
+      select max(case when i.list_price * i.quantity > 0
+                      then round((i.list_price * i.quantity - i.taxable_amount) / (i.list_price * i.quantity) * 100, 3)
+                      else 0 end)
+      from public.quotation_items i where i.quotation_id = q.id and not i.is_optional
+    ), 0)
+  )
+  from public.quotations q where q.id = p_id;
+$$;
+
+create or replace function private.matching_approval_rules(p_org uuid, p_id uuid)
+returns setof public.approval_rules
+language sql
+stable
+set search_path = ''
+as $$
+  with m as (select private.quotation_metrics(p_id) as v)
+  select r.*
+  from public.approval_rules r, m
+  where r.organization_id = p_org
+    and r.is_active
+    and public.org_has_feature(p_org, 'approvals')
+    and case r.condition_type
+      when 'discount_percent_above' then (m.v ->> 'discount_percent')::numeric > r.threshold
+      when 'margin_percent_below' then (m.v ->> 'margin_percent') is not null and (m.v ->> 'margin_percent')::numeric < r.threshold
+      when 'grand_total_above' then (m.v ->> 'grand_total')::numeric > r.threshold
+      when 'line_discount_percent_above' then (m.v ->> 'max_line_discount_percent')::numeric > r.threshold
+      else false
+    end;
+$$;
+
+-- Notifies every active member whose role is at least p_min_role.
+create or replace function private.notify_role(p_org uuid, p_min_role public.org_role, p_except uuid, p_type text, p_title text, p_body text, p_link text)
+returns void
+language sql
+set search_path = ''
+as $$
+  insert into public.notifications (organization_id, user_id, type, title, body, link)
+  select p_org, m.user_id, p_type, left(p_title, 200), left(p_body, 2000), p_link
+  from public.organization_members m
+  where m.organization_id = p_org and m.status = 'active'
+    and private.role_rank(m.role) >= private.role_rank(p_min_role)
+    and m.user_id is distinct from p_except;
+$$;
+
+create or replace function private.notify_user(p_org uuid, p_user uuid, p_type text, p_title text, p_body text, p_link text)
+returns void
+language sql
+set search_path = ''
+as $$
+  insert into public.notifications (organization_id, user_id, type, title, body, link)
+  select p_org, p_user, p_type, left(p_title, 200), left(p_body, 2000), p_link
+  where p_user is not null
+    and exists (select 1 from public.organization_members m where m.organization_id = p_org and m.user_id = p_user and m.status = 'active');
+$$;
+
+-- Clears any approval in progress (used when an edit changes the numbers).
+create or replace function private.reset_approval(p_org uuid, p_id uuid, p_actor uuid, p_reason text)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  r record;
+begin
+  for r in select id from public.approval_requests where quotation_id = p_id and organization_id = p_org and status = 'pending' loop
+    update public.approval_requests set status = 'superseded' where id = r.id;
+    insert into public.approval_history (organization_id, approval_request_id, quotation_id, action, actor_id, comment)
+    values (p_org, r.id, p_id, 'superseded', p_actor, p_reason);
+  end loop;
+  update public.quotations set approval_state = 'not_required', approved_at = null, submitted_at = null where id = p_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- request_approval
+-- ---------------------------------------------------------------------------
+create or replace function public.request_approval(p_org uuid, p_id uuid, p_actor uuid)
+returns public.approval_state
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_q public.quotations;
+  r public.approval_rules;
+  v_req uuid;
+  v_count int := 0;
+  v_min_level int;
+  v_role record;
+begin
+  select * into v_q from public.quotations where id = p_id and organization_id = p_org and deleted_at is null for update;
+  if not found then
+    raise exception 'Quotation not found' using errcode = 'P0002';
+  end if;
+  if v_q.status <> 'draft' then
+    raise exception 'Only drafts can be submitted for approval' using errcode = '22023';
+  end if;
+
+  for r in select * from private.matching_approval_rules(p_org, p_id) order by level, approver_role loop
+    insert into public.approval_requests (organization_id, quotation_id, quotation_version, rule_id, rule_snapshot, level, approver_role)
+    values (p_org, p_id, v_q.version, r.id,
+            jsonb_build_object('name', r.name, 'condition_type', r.condition_type, 'threshold', r.threshold, 'mode', r.mode, 'metrics', private.quotation_metrics(p_id)),
+            r.level, r.approver_role)
+    returning id into v_req;
+    insert into public.approval_history (organization_id, approval_request_id, quotation_id, action, actor_id, comment)
+    values (p_org, v_req, p_id, 'requested', p_actor, r.name);
+    v_count := v_count + 1;
+  end loop;
+
+  if v_count = 0 then
+    update public.quotations set approval_state = 'not_required', lock_version = lock_version + 1 where id = p_id;
+    return 'not_required';
+  end if;
+
+  update public.quotations
+  set status = 'pending_approval', approval_state = 'pending', submitted_at = now(), approved_at = null, lock_version = lock_version + 1
+  where id = p_id;
+
+  -- Tell whoever can act first.
+  select min(level) into v_min_level from public.approval_requests where quotation_id = p_id and status = 'pending';
+  for v_role in
+    select distinct ar.approver_role
+    from public.approval_requests ar
+    where ar.quotation_id = p_id and ar.status = 'pending'
+      and (ar.level = v_min_level or coalesce(ar.rule_snapshot ->> 'mode', 'sequential') = 'parallel')
+  loop
+    perform private.notify_role(p_org, v_role.approver_role, p_actor, 'approval_requested',
+      'Approval needed: ' || v_q.number, v_q.title, '/approvals');
+  end loop;
+  return 'pending';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- decide_approval
+-- ---------------------------------------------------------------------------
+create or replace function public.decide_approval(p_org uuid, p_request_id uuid, p_actor uuid, p_approve boolean, p_comment text default null)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_req public.approval_requests;
+  v_q public.quotations;
+  v_role public.org_role;
+  v_mode public.approval_mode;
+  v_left int;
+  v_next_level int;
+  r record;
+begin
+  select * into v_req from public.approval_requests where id = p_request_id and organization_id = p_org for update;
+  if not found then
+    raise exception 'Approval request not found' using errcode = 'P0002';
+  end if;
+  select * into v_q from public.quotations where id = v_req.quotation_id and organization_id = p_org for update;
+  if v_req.status <> 'pending' or v_q.status <> 'pending_approval' then
+    raise exception 'This approval has already been decided' using errcode = '22023';
+  end if;
+
+  select m.role into v_role from public.organization_members m where m.organization_id = p_org and m.user_id = p_actor and m.status = 'active';
+  if v_role is null or private.role_rank(v_role) < private.role_rank(v_req.approver_role) then
+    raise exception 'This approval needs a % or above', replace(v_req.approver_role::text, '_', ' ') using errcode = '42501';
+  end if;
+  if v_q.owner_id = p_actor and v_role <> 'owner' then
+    raise exception 'You cannot approve your own quotation' using errcode = '42501';
+  end if;
+
+  v_mode := coalesce((v_req.rule_snapshot ->> 'mode')::public.approval_mode, 'sequential');
+  if v_mode = 'sequential' and exists (
+    select 1 from public.approval_requests x
+    where x.quotation_id = v_q.id and x.status = 'pending' and x.level < v_req.level
+  ) then
+    raise exception 'Earlier approval levels must be completed first' using errcode = '22023';
+  end if;
+
+  if p_approve then
+    update public.approval_requests set status = 'approved', decided_by = p_actor, decided_at = now(), comment = p_comment where id = v_req.id;
+    insert into public.approval_history (organization_id, approval_request_id, quotation_id, action, actor_id, comment)
+    values (p_org, v_req.id, v_q.id, 'approved', p_actor, p_comment);
+
+    select count(*) into v_left from public.approval_requests where quotation_id = v_q.id and status = 'pending';
+    if v_left = 0 then
+      update public.quotations set status = 'approved', approval_state = 'approved', approved_at = now(), lock_version = lock_version + 1 where id = v_q.id;
+      perform private.notify_user(p_org, v_q.owner_id, 'approval_approved', 'Approved: ' || v_q.number, 'Your quotation is approved and ready to send.', '/quotations/' || v_q.id);
+      return jsonb_build_object('status', 'approved', 'approval_state', 'approved');
+    end if;
+
+    -- Notify the next level if this completed a level.
+    select min(level) into v_next_level from public.approval_requests where quotation_id = v_q.id and status = 'pending';
+    if v_next_level > v_req.level then
+      for r in select distinct approver_role from public.approval_requests where quotation_id = v_q.id and status = 'pending' and level = v_next_level loop
+        perform private.notify_role(p_org, r.approver_role, p_actor, 'approval_requested', 'Approval needed: ' || v_q.number, v_q.title, '/approvals');
+      end loop;
+    end if;
+    update public.quotations set lock_version = lock_version + 1 where id = v_q.id;
+    return jsonb_build_object('status', 'pending_approval', 'approval_state', 'pending');
+  end if;
+
+  if coalesce(btrim(p_comment), '') = '' then
+    raise exception 'Please give a reason for rejecting' using errcode = '22023';
+  end if;
+  update public.approval_requests set status = 'rejected', decided_by = p_actor, decided_at = now(), comment = p_comment where id = v_req.id;
+  insert into public.approval_history (organization_id, approval_request_id, quotation_id, action, actor_id, comment)
+  values (p_org, v_req.id, v_q.id, 'rejected', p_actor, p_comment);
+  for r in select id from public.approval_requests where quotation_id = v_q.id and status = 'pending' loop
+    update public.approval_requests set status = 'superseded' where id = r.id;
+    insert into public.approval_history (organization_id, approval_request_id, quotation_id, action, actor_id, comment)
+    values (p_org, r.id, v_q.id, 'superseded', p_actor, 'Another approver rejected');
+  end loop;
+  update public.quotations set status = 'draft', approval_state = 'rejected', submitted_at = null, lock_version = lock_version + 1 where id = v_q.id;
+  perform private.notify_user(p_org, v_q.owner_id, 'approval_rejected', 'Changes needed: ' || v_q.number, p_comment, '/quotations/' || v_q.id);
+  return jsonb_build_object('status', 'draft', 'approval_state', 'rejected');
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- save_quotation, v2: keeps an approval when only text fields change
+-- ---------------------------------------------------------------------------
+create or replace function public.save_quotation(p_org uuid, p_actor uuid, p jsonb)
+returns table (id uuid, number text, lock_version int, version int, status public.quotation_status)
+language plpgsql
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_id uuid := nullif(p ->> 'id', '')::uuid;
+  v_settings public.organization_settings;
+  v_existing public.quotations;
+  v_number text := nullif(btrim(coalesce(p ->> 'manual_number', '')), '');
+  v_seq int;
+  v_limit bigint;
+  v_used int;
+  v_period date := date_trunc('month', (now() at time zone 'Asia/Kolkata'))::date;
+  v_quote_date date := coalesce(nullif(p ->> 'quote_date', '')::date, (now() at time zone 'Asia/Kolkata')::date);
+  v_tries int := 0;
+  v_snapshot jsonb;
+  v_before jsonb;
+  v_new_version boolean;
+  t jsonb := p -> 'totals';
+begin
+  if v_id is null then
+    v_limit := public.org_plan_limit(p_org, 'max_quotations_per_month');
+    if v_limit is not null then
+      select coalesce(u.quotations_created, 0) into v_used
+      from public.subscription_usage u where u.organization_id = p_org and u.period_start = v_period;
+      if coalesce(v_used, 0) + 1 > v_limit then
+        raise exception 'Your plan allows % quotations a month. Upgrade your plan to create more.', v_limit
+          using errcode = 'check_violation', hint = 'plan_limit:max_quotations_per_month';
+      end if;
+    end if;
+
+    select * into v_settings from public.organization_settings s where s.organization_id = p_org for update;
+    if not found then
+      raise exception 'Organization settings are missing' using errcode = 'P0002';
+    end if;
+    if v_number is not null and not v_settings.allow_manual_numbering then
+      raise exception 'Manual quotation numbers are turned off in settings' using errcode = '22023';
+    end if;
+    if v_number is not null and exists (select 1 from public.quotations q where q.organization_id = p_org and q.number = v_number) then
+      raise exception 'Quotation number % is already used', v_number using errcode = '22023';
+    end if;
+
+    if v_number is null then
+      v_seq := v_settings.next_quotation_number;
+      loop
+        v_number := private.format_quotation_number(v_settings.quotation_number_format, v_settings.quotation_prefix, v_quote_date, v_seq, v_settings.quotation_seq_padding);
+        exit when not exists (select 1 from public.quotations q where q.organization_id = p_org and q.number = v_number);
+        v_seq := v_seq + 1;
+        v_tries := v_tries + 1;
+        if v_tries > 1000 then
+          raise exception 'Could not find a free quotation number' using errcode = 'P0001';
+        end if;
+      end loop;
+      update public.organization_settings s set next_quotation_number = v_seq + 1 where s.organization_id = p_org;
+    end if;
+
+    insert into public.quotations (
+      organization_id, number, title, customer_id, owner_id, quote_date, valid_until, place_of_supply_state,
+      is_inter_state, prices_include_tax, discount_type, discount_value, subtotal, discount_total, charges_total,
+      taxable_total, cgst_total, sgst_total, igst_total, tax_total, round_off, grand_total, cost_total,
+      gross_profit, margin_percent, effective_discount_percent, terms, payment_terms, notes, internal_notes,
+      duplicated_from, created_by
+    ) values (
+      p_org, v_number, p ->> 'title', (p ->> 'customer_id')::uuid, (p ->> 'owner_id')::uuid, v_quote_date,
+      (p ->> 'valid_until')::date, nullif(p ->> 'place_of_supply_state', ''), coalesce((p ->> 'is_inter_state')::boolean, false),
+      coalesce((p ->> 'prices_include_tax')::boolean, false), nullif(p ->> 'discount_type', '')::public.discount_type,
+      coalesce((p ->> 'discount_value')::numeric, 0), (t ->> 'subtotal')::numeric, (t ->> 'discount_total')::numeric,
+      (t ->> 'charges_total')::numeric, (t ->> 'taxable_total')::numeric, (t ->> 'cgst_total')::numeric,
+      (t ->> 'sgst_total')::numeric, (t ->> 'igst_total')::numeric, (t ->> 'tax_total')::numeric,
+      (t ->> 'round_off')::numeric, (t ->> 'grand_total')::numeric, (t ->> 'cost_total')::numeric,
+      (t ->> 'gross_profit')::numeric, nullif(t ->> 'margin_percent', '')::numeric,
+      (t ->> 'effective_discount_percent')::numeric, p ->> 'terms', p ->> 'payment_terms', p ->> 'notes',
+      p ->> 'internal_notes', nullif(p ->> 'duplicated_from', '')::uuid, p_actor
+    )
+    returning quotations.id into v_id;
+
+    insert into public.subscription_usage as u (organization_id, period_start, quotations_created)
+    values (p_org, v_period, 1)
+    on conflict (organization_id, period_start) do update set quotations_created = u.quotations_created + 1;
+
+    perform private.replace_quotation_lines(p_org, v_id, p -> 'items', p -> 'charges');
+  else
+    select * into v_existing from public.quotations q where q.id = v_id and q.organization_id = p_org and q.deleted_at is null for update;
+    if not found then
+      raise exception 'Quotation not found' using errcode = 'P0002';
+    end if;
+    if v_existing.status in ('accepted', 'rejected', 'expired', 'cancelled') then
+      raise exception 'This quotation is % and can no longer be edited. Duplicate it to make a new one.', replace(v_existing.status::text, '_', ' ')
+        using errcode = '22023';
+    end if;
+    if v_existing.lock_version <> coalesce((p ->> 'lock_version')::int, -1) then
+      raise exception 'Someone else changed this quotation while you were editing. Reload to see their changes.'
+        using errcode = '22023', hint = 'conflict';
+    end if;
+    if v_existing.status <> 'draft' then
+      v_snapshot := private.quotation_snapshot(v_id);
+    end if;
+    v_before := private.quotation_metrics(v_id);
+
+    update public.quotations q set
+      title = p ->> 'title',
+      customer_id = (p ->> 'customer_id')::uuid,
+      owner_id = (p ->> 'owner_id')::uuid,
+      quote_date = v_quote_date,
+      valid_until = (p ->> 'valid_until')::date,
+      place_of_supply_state = nullif(p ->> 'place_of_supply_state', ''),
+      is_inter_state = coalesce((p ->> 'is_inter_state')::boolean, false),
+      prices_include_tax = coalesce((p ->> 'prices_include_tax')::boolean, false),
+      discount_type = nullif(p ->> 'discount_type', '')::public.discount_type,
+      discount_value = coalesce((p ->> 'discount_value')::numeric, 0),
+      subtotal = (t ->> 'subtotal')::numeric,
+      discount_total = (t ->> 'discount_total')::numeric,
+      charges_total = (t ->> 'charges_total')::numeric,
+      taxable_total = (t ->> 'taxable_total')::numeric,
+      cgst_total = (t ->> 'cgst_total')::numeric,
+      sgst_total = (t ->> 'sgst_total')::numeric,
+      igst_total = (t ->> 'igst_total')::numeric,
+      tax_total = (t ->> 'tax_total')::numeric,
+      round_off = (t ->> 'round_off')::numeric,
+      grand_total = (t ->> 'grand_total')::numeric,
+      cost_total = (t ->> 'cost_total')::numeric,
+      gross_profit = (t ->> 'gross_profit')::numeric,
+      margin_percent = nullif(t ->> 'margin_percent', '')::numeric,
+      effective_discount_percent = (t ->> 'effective_discount_percent')::numeric,
+      terms = p ->> 'terms',
+      payment_terms = p ->> 'payment_terms',
+      notes = p ->> 'notes',
+      internal_notes = p ->> 'internal_notes',
+      lock_version = q.lock_version + 1
+    where q.id = v_id;
+    perform private.replace_quotation_lines(p_org, v_id, p -> 'items', p -> 'charges');
+
+    -- A sent quotation always gets a new version. An approved or pending one
+    -- only loses its approval if the numbers approvals look at changed.
+    v_new_version := v_existing.status in ('sent', 'viewed')
+      or (v_existing.status in ('approved', 'pending_approval') and private.quotation_metrics(v_id) is distinct from v_before);
+
+    if v_new_version then
+      insert into public.quotation_versions (organization_id, quotation_id, version, snapshot, reason, created_by)
+      values (p_org, v_id, v_existing.version, v_snapshot, coalesce(nullif(p ->> 'version_reason', ''), 'Edited after ' || replace(v_existing.status::text, '_', ' ')), p_actor)
+      on conflict on constraint quotation_versions_quotation_id_version_key do nothing;
+      if v_existing.approval_state in ('pending', 'approved') then
+        perform private.reset_approval(p_org, v_id, p_actor, 'Quotation changed');
+      end if;
+      update public.quotations q set status = 'draft', version = q.version + 1 where q.id = v_id;
+    end if;
+  end if;
+
+  return query select q.id, q.number, q.lock_version, q.version, q.status from public.quotations q where q.id = v_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- transition_quotation, v2: sending respects approval rules; customers can act
+-- ---------------------------------------------------------------------------
+create or replace function public.transition_quotation(p_org uuid, p_id uuid, p_actor uuid, p_to public.quotation_status, p_reason text default null)
+returns public.quotation_status
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_q public.quotations;
+  v_ok boolean;
+begin
+  select * into v_q from public.quotations q where q.id = p_id and q.organization_id = p_org and q.deleted_at is null for update;
+  if not found then
+    raise exception 'Quotation not found' using errcode = 'P0002';
+  end if;
+  if v_q.status = p_to then
+    return v_q.status;
+  end if;
+
+  v_ok := case p_to
+    when 'sent' then v_q.status in ('draft', 'approved')
+    when 'viewed' then v_q.status = 'sent'
+    when 'accepted' then v_q.status in ('sent', 'viewed', 'approved')
+    when 'rejected' then v_q.status in ('sent', 'viewed', 'approved')
+    when 'expired' then v_q.status in ('sent', 'viewed', 'approved')
+    when 'cancelled' then v_q.status in ('draft', 'pending_approval', 'approved', 'sent', 'viewed')
+    else false
+  end;
+  if not v_ok then
+    raise exception 'A % quotation cannot be marked as %', replace(v_q.status::text, '_', ' '), replace(p_to::text, '_', ' ')
+      using errcode = '22023';
+  end if;
+  if p_to = 'sent' and v_q.status = 'draft' and exists (select 1 from private.matching_approval_rules(p_org, p_id)) then
+    raise exception 'This quotation needs approval before it can be sent. Submit it for approval first.' using errcode = '22023';
+  end if;
+  if p_to = 'cancelled' and v_q.approval_state = 'pending' then
+    perform private.reset_approval(p_org, p_id, p_actor, 'Quotation cancelled');
+  end if;
+
+  update public.quotations q set
+    status = p_to,
+    sent_at = case when p_to = 'sent' then coalesce(q.sent_at, now()) else q.sent_at end,
+    first_viewed_at = case when p_to = 'viewed' then coalesce(q.first_viewed_at, now()) else q.first_viewed_at end,
+    accepted_at = case when p_to = 'accepted' then now() else q.accepted_at end,
+    rejected_at = case when p_to = 'rejected' then now() else q.rejected_at end,
+    rejection_reason = case when p_to = 'rejected' then p_reason else q.rejection_reason end,
+    cancelled_at = case when p_to = 'cancelled' then now() else q.cancelled_at end,
+    lock_version = q.lock_version + 1
+  where q.id = p_id;
+
+  if p_to = 'sent' then
+    insert into public.quotation_versions (organization_id, quotation_id, version, snapshot, reason, created_by)
+    values (p_org, p_id, v_q.version, private.quotation_snapshot(p_id), 'Sent to customer', p_actor)
+    on conflict on constraint quotation_versions_quotation_id_version_key do nothing;
+  end if;
+  return p_to;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Customer portal
+-- ---------------------------------------------------------------------------
+-- Resolves a portal token. Returns nothing for unknown, revoked or expired tokens.
+create or replace function public.portal_lookup(p_token_hash text)
+returns table (token_id uuid, organization_id uuid, quotation_id uuid)
+language sql
+stable
+set search_path = ''
+as $$
+  select t.id, t.organization_id, t.quotation_id
+  from public.customer_portal_tokens t
+  join public.quotations q on q.id = t.quotation_id and q.organization_id = t.organization_id
+  join public.organizations o on o.id = t.organization_id
+  where t.token_hash = p_token_hash
+    and t.revoked_at is null
+    and t.expires_at > now()
+    and q.deleted_at is null
+    and q.status in ('sent', 'viewed', 'accepted', 'rejected', 'expired')
+    and o.status = 'active';
+$$;
+
+-- Records a customer's action through the portal.
+create or replace function public.portal_respond(p_token_hash text, p_action text, p_message text, p_signer text, p_ip inet, p_user_agent text)
+returns public.quotation_status
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_tok record;
+  v_q public.quotations;
+  v_today date := (now() at time zone 'Asia/Kolkata')::date;
+  v_label text;
+  v_status public.quotation_status;
+begin
+  select * into v_tok from public.portal_lookup(p_token_hash);
+  if v_tok.token_id is null then
+    raise exception 'This link is no longer valid' using errcode = 'P0002';
+  end if;
+  select * into v_q from public.quotations where id = v_tok.quotation_id for update;
+
+  if p_action in ('accepted', 'rejected') then
+    if v_q.status not in ('sent', 'viewed') then
+      raise exception 'This quotation is already %', v_q.status using errcode = '22023';
+    end if;
+    if v_q.valid_until < v_today then
+      raise exception 'This quotation expired on %. Please ask for an updated quotation.', to_char(v_q.valid_until, 'DD Mon YYYY') using errcode = '22023';
+    end if;
+    if p_action = 'accepted' and coalesce(btrim(p_signer), '') = '' then
+      raise exception 'Please type your name to accept' using errcode = '22023';
+    end if;
+  elsif p_action in ('comment', 'change_request') then
+    if coalesce(btrim(p_message), '') = '' then
+      raise exception 'Please write a message' using errcode = '22023';
+    end if;
+  elsif p_action not in ('viewed', 'downloaded') then
+    raise exception 'Unknown action' using errcode = '22023';
+  end if;
+
+  insert into public.portal_responses (organization_id, quotation_id, token_id, quotation_version, action, message, signer_name, ip, user_agent)
+  values (v_tok.organization_id, v_q.id, v_tok.token_id, v_q.version, p_action, left(p_message, 4000), left(p_signer, 120), p_ip, left(p_user_agent, 500));
+
+  if p_action = 'viewed' then
+    update public.customer_portal_tokens set view_count = view_count + 1, last_viewed_at = now() where id = v_tok.token_id;
+    if v_q.status = 'sent' then
+      perform public.transition_quotation(v_tok.organization_id, v_q.id, null, 'viewed');
+      perform private.notify_user(v_tok.organization_id, v_q.owner_id, 'quotation_viewed', 'Viewed by customer: ' || v_q.number, v_q.title, '/quotations/' || v_q.id);
+    end if;
+  elsif p_action in ('accepted', 'rejected') then
+    perform public.transition_quotation(v_tok.organization_id, v_q.id, null, p_action::public.quotation_status, p_message);
+    perform private.notify_user(v_tok.organization_id, v_q.owner_id, 'quotation_' || p_action,
+      (case when p_action = 'accepted' then 'Accepted: ' else 'Rejected: ' end) || v_q.number,
+      coalesce(p_message, v_q.title), '/quotations/' || v_q.id);
+  elsif p_action in ('comment', 'change_request') then
+    v_label := case when p_action = 'comment' then 'New comment: ' else 'Changes requested: ' end;
+    perform private.notify_user(v_tok.organization_id, v_q.owner_id, 'quotation_' || p_action, v_label || v_q.number, p_message, '/quotations/' || v_q.id);
+  end if;
+
+  select q.status into v_status from public.quotations q where q.id = v_q.id;
+  return v_status;
+end;
+$$;
+
+-- Marks open quotations past their validity date as expired. Run daily.
+create or replace function public.expire_quotations()
+returns int
+language plpgsql
+set search_path = ''
+as $$
+declare
+  r record;
+  v_n int := 0;
+begin
+  for r in
+    select id, organization_id, owner_id, number from public.quotations
+    where deleted_at is null and status in ('sent', 'viewed', 'approved')
+      and valid_until < (now() at time zone 'Asia/Kolkata')::date
+    for update skip locked
+  loop
+    perform public.transition_quotation(r.organization_id, r.id, null, 'expired');
+    perform private.notify_user(r.organization_id, r.owner_id, 'quotation_expired', 'Expired: ' || r.number, 'The validity date has passed.', '/quotations/' || r.id);
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Grants: service role only
+-- ---------------------------------------------------------------------------
+revoke all on function private.role_rank(public.org_role) from public;
+revoke all on function private.quotation_metrics(uuid) from public;
+revoke all on function private.matching_approval_rules(uuid, uuid) from public;
+revoke all on function private.notify_role(uuid, public.org_role, uuid, text, text, text, text) from public;
+revoke all on function private.notify_user(uuid, uuid, text, text, text, text) from public;
+revoke all on function private.reset_approval(uuid, uuid, uuid, text) from public;
+revoke all on function public.request_approval(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.decide_approval(uuid, uuid, uuid, boolean, text) from public, anon, authenticated;
+revoke all on function public.portal_lookup(text) from public, anon, authenticated;
+revoke all on function public.portal_respond(text, text, text, text, inet, text) from public, anon, authenticated;
+revoke all on function public.expire_quotations() from public, anon, authenticated;
+revoke all on function public.save_quotation(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.transition_quotation(uuid, uuid, uuid, public.quotation_status, text) from public, anon, authenticated;
+
+grant execute on function private.role_rank(public.org_role) to service_role;
+grant execute on function private.quotation_metrics(uuid) to service_role;
+grant execute on function private.matching_approval_rules(uuid, uuid) to service_role;
+grant execute on function private.notify_role(uuid, public.org_role, uuid, text, text, text, text) to service_role;
+grant execute on function private.notify_user(uuid, uuid, text, text, text, text) to service_role;
+grant execute on function private.reset_approval(uuid, uuid, uuid, text) to service_role;
+grant execute on function public.request_approval(uuid, uuid, uuid) to service_role;
+grant execute on function public.decide_approval(uuid, uuid, uuid, boolean, text) to service_role;
+grant execute on function public.portal_lookup(text) to service_role;
+grant execute on function public.portal_respond(text, text, text, text, inet, text) to service_role;
+grant execute on function public.expire_quotations() to service_role;
+grant execute on function public.save_quotation(uuid, uuid, jsonb) to service_role;
+grant execute on function public.transition_quotation(uuid, uuid, uuid, public.quotation_status, text) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== supabase/migrations/20261212000100_payments_reports.sql =====
+-- Phase 6: payments (manual and Razorpay payment links), receipts and reports.
+-- All writes run through service-role-only functions, called by the server
+-- after it has checked the caller's role. Amounts are always checked here
+-- against the quotation, never trusted from the browser.
+
+alter table public.organization_settings
+  add column receipt_prefix text not null default 'RCPT' check (receipt_prefix ~ '^[A-Za-z0-9/-]{0,12}$'),
+  add column next_receipt_number int not null default 1 check (next_receipt_number > 0);
+
+alter table public.payments
+  add column razorpay_payment_link_url text check (razorpay_payment_link_url is null or razorpay_payment_link_url ~ '^https://');
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+
+-- Captured amount against a quotation.
+create or replace function private.quotation_paid(p_org uuid, p_quotation uuid)
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(sum(amount), 0) from public.payments
+  where organization_id = p_org and quotation_id = p_quotation and status = 'captured';
+$$;
+
+-- Pending Razorpay links still open against a quotation (they reserve the amount).
+create or replace function private.quotation_pending_links(p_org uuid, p_quotation uuid)
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(sum(amount), 0) from public.payments
+  where organization_id = p_org and quotation_id = p_quotation and status = 'pending';
+$$;
+
+-- Next receipt number, e.g. RCPT/2026-27/0001. Locks the settings row.
+create or replace function private.next_receipt_number(p_org uuid, p_date date)
+returns text
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_prefix text;
+  v_seq int;
+  v_start int := case when extract(month from p_date) >= 4 then extract(year from p_date)::int else extract(year from p_date)::int - 1 end;
+begin
+  update public.organization_settings
+     set next_receipt_number = next_receipt_number + 1
+   where organization_id = p_org
+  returning receipt_prefix, next_receipt_number - 1 into v_prefix, v_seq;
+  if v_seq is null then
+    raise exception 'Organization settings missing' using errcode = 'P0002';
+  end if;
+  return concat_ws('/', nullif(v_prefix, ''), v_start::text || '-' || lpad(((v_start + 1) % 100)::text, 2, '0'), lpad(v_seq::text, 4, '0'));
+end;
+$$;
+
+-- Locks a quotation that can take payments and returns it.
+create or replace function private.lock_payable_quotation(p_org uuid, p_quotation uuid)
+returns public.quotations
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_q public.quotations;
+begin
+  select * into v_q from public.quotations
+   where organization_id = p_org and id = p_quotation and deleted_at is null
+   for update;
+  if not found then
+    raise exception 'Quotation not found' using errcode = 'P0002';
+  end if;
+  if v_q.status not in ('approved', 'sent', 'viewed', 'accepted') then
+    raise exception 'Payments can only be recorded against approved, sent or accepted quotations' using errcode = '22023', hint = 'status';
+  end if;
+  return v_q;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Manual payment
+-- ---------------------------------------------------------------------------
+-- p: { quotation_id, amount, paid_at (date), mode, reference, notes }
+create or replace function public.record_payment(p_org uuid, p_actor uuid, p jsonb)
+returns public.payments
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_q public.quotations;
+  v_amount numeric(14,2);
+  v_balance numeric;
+  v_mode public.payment_mode := (p->>'mode')::public.payment_mode;
+  v_paid date := coalesce((p->>'paid_at')::date, (now() at time zone 'Asia/Kolkata')::date);
+  v_row public.payments;
+begin
+  v_q := private.lock_payable_quotation(p_org, (p->>'quotation_id')::uuid);
+  v_amount := round((p->>'amount')::numeric, 2);
+  if v_amount is null or v_amount <= 0 then
+    raise exception 'Amount must be more than zero' using errcode = '22023', hint = 'amount';
+  end if;
+  if v_mode = 'razorpay' then
+    raise exception 'Razorpay payments are recorded automatically' using errcode = '22023', hint = 'mode';
+  end if;
+  if v_paid > (now() at time zone 'Asia/Kolkata')::date then
+    raise exception 'Payment date cannot be in the future' using errcode = '22023', hint = 'paid_at';
+  end if;
+  v_balance := v_q.grand_total - private.quotation_paid(p_org, v_q.id);
+  if v_amount > v_balance then
+    raise exception 'Amount is more than the balance due (%)', to_char(v_balance, 'FM99999999990.00') using errcode = '22023', hint = 'amount';
+  end if;
+
+  insert into public.payments (organization_id, quotation_id, customer_id, amount, paid_at, mode, reference, notes, status, is_advance, receipt_number, recorded_by)
+  values (p_org, v_q.id, v_q.customer_id, v_amount, (v_paid::text || ' 12:00:00+05:30')::timestamptz, v_mode,
+          nullif(btrim(p->>'reference'), ''), nullif(btrim(p->>'notes'), ''), 'captured', v_q.status <> 'accepted',
+          private.next_receipt_number(p_org, v_paid), p_actor)
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+create or replace function public.void_payment(p_org uuid, p_actor uuid, p_id uuid, p_reason text)
+returns public.payments
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_row public.payments;
+begin
+  if p_reason is null or char_length(btrim(p_reason)) < 3 then
+    raise exception 'Give a reason for voiding the payment' using errcode = '22023', hint = 'reason';
+  end if;
+  select * into v_row from public.payments where organization_id = p_org and id = p_id for update;
+  if not found then
+    raise exception 'Payment not found' using errcode = 'P0002';
+  end if;
+  if v_row.status = 'pending' and v_row.mode = 'razorpay' then
+    -- An unpaid payment link: cancelling it releases the amount.
+    update public.payments set status = 'void', voided_at = now(), void_reason = btrim(p_reason) where id = p_id returning * into v_row;
+    return v_row;
+  end if;
+  if v_row.status <> 'captured' then
+    raise exception 'Only received payments can be voided' using errcode = '22023';
+  end if;
+  if v_row.mode = 'razorpay' then
+    raise exception 'Online payments must be refunded in Razorpay' using errcode = '22023';
+  end if;
+  update public.payments set status = 'void', voided_at = now(), void_reason = btrim(p_reason)
+   where id = p_id returning * into v_row;
+  return v_row;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Razorpay payment links
+-- ---------------------------------------------------------------------------
+
+-- Checks the amount a new payment link may ask for. Returns the quotation.
+create or replace function public.check_link_amount(p_org uuid, p_quotation uuid, p_amount numeric)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_q public.quotations;
+  v_open numeric;
+begin
+  v_q := private.lock_payable_quotation(p_org, p_quotation);
+  v_open := v_q.grand_total - private.quotation_paid(p_org, p_quotation) - private.quotation_pending_links(p_org, p_quotation);
+  if p_amount is null or round(p_amount, 2) <= 0 then
+    raise exception 'Amount must be more than zero' using errcode = '22023', hint = 'amount';
+  end if;
+  if round(p_amount, 2) > v_open then
+    raise exception 'Amount is more than the balance due after open links (%)', to_char(greatest(v_open, 0), 'FM99999999990.00') using errcode = '22023', hint = 'amount';
+  end if;
+  return jsonb_build_object('number', v_q.number, 'customer_id', v_q.customer_id, 'balance', v_open);
+end;
+$$;
+
+-- Saves a payment link created at Razorpay as a pending payment.
+create or replace function public.add_payment_link(p_org uuid, p_actor uuid, p_quotation uuid, p_amount numeric, p_link_id text, p_url text)
+returns public.payments
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_row public.payments;
+  v_check jsonb;
+begin
+  v_check := public.check_link_amount(p_org, p_quotation, p_amount);
+  insert into public.payments (organization_id, quotation_id, customer_id, amount, mode, status, razorpay_payment_link_id, razorpay_payment_link_url, recorded_by, notes)
+  values (p_org, p_quotation, (v_check->>'customer_id')::uuid, round(p_amount, 2), 'razorpay', 'pending', p_link_id, p_url, p_actor, 'Razorpay payment link')
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+-- Called by the verified Razorpay webhook. Idempotent: a repeat returns the row unchanged.
+create or replace function public.capture_link_payment(p_link_id text, p_payment_id text, p_amount_paise bigint, p_paid_at timestamptz)
+returns public.payments
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_row public.payments;
+  v_q public.quotations;
+begin
+  select * into v_row from public.payments where razorpay_payment_link_id = p_link_id for update;
+  if not found then
+    raise exception 'Unknown payment link %', p_link_id using errcode = 'P0002';
+  end if;
+  if v_row.status = 'captured' then
+    return v_row;
+  end if;
+  if round(v_row.amount * 100)::bigint <> p_amount_paise then
+    raise exception 'Paid amount % paise does not match link amount', p_amount_paise using errcode = '22023';
+  end if;
+  select * into v_q from public.quotations where organization_id = v_row.organization_id and id = v_row.quotation_id;
+  update public.payments
+     set status = 'captured',
+         razorpay_payment_id = p_payment_id,
+         paid_at = coalesce(p_paid_at, now()),
+         is_advance = v_q.status <> 'accepted',
+         receipt_number = private.next_receipt_number(v_row.organization_id, (coalesce(p_paid_at, now()) at time zone 'Asia/Kolkata')::date),
+         voided_at = null, void_reason = null
+   where id = v_row.id
+  returning * into v_row;
+  perform private.notify_user(v_row.organization_id, v_q.owner_id, 'payment_received',
+    'Payment received: ' || v_q.number,
+    'Rs ' || to_char(v_row.amount, 'FM99,99,99,99,990.00') || ' paid online through Razorpay.',
+    '/quotations/' || v_q.id);
+  return v_row;
+end;
+$$;
+
+-- Marks a link as failed or expired (Razorpay payment_link.expired / cancelled).
+create or replace function public.close_payment_link(p_link_id text, p_status text)
+returns void
+language sql
+set search_path = ''
+as $$
+  update public.payments set status = 'failed', void_reason = p_status
+   where razorpay_payment_link_id = p_link_id and status = 'pending';
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Reports
+-- ---------------------------------------------------------------------------
+-- One call returns every report section for a date range. p_owner limits to one
+-- salesperson (the server forces it for sales executives).
+create or replace function public.sales_report(p_org uuid, p_from date, p_to date, p_owner uuid default null)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+with q as (
+  select qq.*, (qq.accepted_at at time zone 'Asia/Kolkata')::date as accepted_on,
+         coalesce((select sum(p.amount) from public.payments p where p.organization_id = qq.organization_id and p.quotation_id = qq.id and p.status = 'captured'), 0) as paid
+  from public.quotations qq
+  where qq.organization_id = p_org and qq.deleted_at is null and (p_owner is null or qq.owner_id = p_owner)
+),
+created as (select * from q where quote_date between p_from and p_to),
+won as (select * from q where status = 'accepted' and accepted_on between p_from and p_to),
+pay as (
+  select p.* from public.payments p
+  join q on q.id = p.quotation_id
+  where p.organization_id = p_org and p.status = 'captured'
+    and (p.paid_at at time zone 'Asia/Kolkata')::date between p_from and p_to
+),
+months as (
+  select to_char(m, 'YYYY-MM') as month
+  from generate_series(date_trunc('month', p_from), date_trunc('month', p_to), interval '1 month') m
+),
+members as (
+  select m.user_id, coalesce(nullif(pr.full_name, ''), pr.email, 'Former member') as name
+  from public.organization_members m
+  left join public.profiles pr on pr.id = m.user_id
+  where m.organization_id = p_org
+)
+select jsonb_build_object(
+  'summary', (select jsonb_build_object(
+      'created_count', (select count(*) from created),
+      'created_value', (select coalesce(sum(grand_total), 0) from created),
+      'accepted_count', (select count(*) from won),
+      'accepted_value', (select coalesce(sum(grand_total), 0) from won),
+      'gross_profit', (select coalesce(sum(gross_profit), 0) from won),
+      'cost_total', (select coalesce(sum(cost_total), 0) from won),
+      'taxable_value', (select coalesce(sum(taxable_total), 0) from won),
+      'cohort_accepted', (select count(*) from created where status = 'accepted'),
+      'cohort_rejected', (select count(*) from created where status = 'rejected'),
+      'cohort_expired', (select count(*) from created where status = 'expired'),
+      'cohort_open', (select count(*) from created where status in ('draft', 'pending_approval', 'approved', 'sent', 'viewed')),
+      'discount_total', (select coalesce(sum(discount_total), 0) from created),
+      'subtotal', (select coalesce(sum(subtotal), 0) from created),
+      'collected', (select coalesce(sum(amount), 0) from pay),
+      'outstanding', (select coalesce(sum(grand_total - paid), 0) from q where status = 'accepted' and grand_total > paid)
+  )),
+  'monthly', (select coalesce(jsonb_agg(jsonb_build_object(
+      'month', mo.month,
+      'created_count', (select count(*) from created c where to_char(c.quote_date, 'YYYY-MM') = mo.month),
+      'created_value', (select coalesce(sum(grand_total), 0) from created c where to_char(c.quote_date, 'YYYY-MM') = mo.month),
+      'accepted_value', (select coalesce(sum(grand_total), 0) from won w where to_char(w.accepted_on, 'YYYY-MM') = mo.month),
+      'collected', (select coalesce(sum(amount), 0) from pay p where to_char(p.paid_at at time zone 'Asia/Kolkata', 'YYYY-MM') = mo.month)
+    ) order by mo.month), '[]'::jsonb) from months mo),
+  'by_customer', (select coalesce(jsonb_agg(x order by (x->>'value')::numeric desc), '[]'::jsonb) from (
+      select jsonb_build_object('id', c.id, 'name', coalesce(nullif(c.company_name, ''), c.name), 'count', count(*), 'value', sum(w.grand_total), 'paid', sum(w.paid), 'profit', sum(w.gross_profit)) as x
+      from won w join public.customers c on c.organization_id = w.organization_id and c.id = w.customer_id
+      group by c.id order by sum(w.grand_total) desc limit 25) s),
+  'by_product', (select coalesce(jsonb_agg(x order by (x->>'revenue')::numeric desc), '[]'::jsonb) from (
+      select jsonb_build_object('id', i.product_id, 'name', coalesce(pr.name, min(i.name)), 'quantity', sum(i.quantity), 'revenue', sum(i.taxable_amount), 'cost', sum(i.cost_price * i.quantity), 'profit', sum(i.taxable_amount - i.cost_price * i.quantity)) as x
+      from won w join public.quotation_items i on i.organization_id = w.organization_id and i.quotation_id = w.id and not i.is_optional
+      left join public.products pr on pr.organization_id = i.organization_id and pr.id = i.product_id
+      group by i.product_id, pr.name, case when i.product_id is null then i.name end
+      order by sum(i.taxable_amount) desc limit 25) s),
+  'by_owner', (select coalesce(jsonb_agg(x order by (x->>'accepted_value')::numeric desc), '[]'::jsonb) from (
+      select jsonb_build_object('id', m.user_id, 'name', m.name,
+        'created_count', (select count(*) from created c where c.owner_id = m.user_id),
+        'created_value', (select coalesce(sum(grand_total), 0) from created c where c.owner_id = m.user_id),
+        'accepted_count', (select count(*) from won w where w.owner_id = m.user_id),
+        'accepted_value', (select coalesce(sum(grand_total), 0) from won w where w.owner_id = m.user_id),
+        'cohort_accepted', (select count(*) from created c where c.owner_id = m.user_id and c.status = 'accepted'),
+        'cohort_closed', (select count(*) from created c where c.owner_id = m.user_id and c.status in ('accepted', 'rejected', 'expired')),
+        'avg_discount', (select coalesce(round(sum(discount_total) * 100 / nullif(sum(subtotal), 0), 2), 0) from created c where c.owner_id = m.user_id),
+        'profit', (select coalesce(sum(gross_profit), 0) from won w where w.owner_id = m.user_id)) as x
+      from members m
+      where exists (select 1 from created c where c.owner_id = m.user_id) or exists (select 1 from won w where w.owner_id = m.user_id)) s),
+  'discount_bands', (select coalesce(jsonb_agg(jsonb_build_object('band', b.label, 'count', b.n, 'value', b.v) order by b.ord), '[]'::jsonb) from (
+      select bands.ord, bands.label, count(c.id) as n, coalesce(sum(c.grand_total), 0) as v
+      from (values (1, 'No discount', -1::numeric, 0::numeric), (2, 'Up to 5%', 0, 5), (3, '5 to 10%', 5, 10), (4, '10 to 20%', 10, 20), (5, 'Over 20%', 20, 1000)) as bands(ord, label, lo, hi)
+      left join created c on c.effective_discount_percent > bands.lo and c.effective_discount_percent <= bands.hi
+      group by bands.ord, bands.label) b),
+  'pending', (select coalesce(jsonb_agg(x order by x->>'valid_until'), '[]'::jsonb) from (
+      select jsonb_build_object('id', q.id, 'number', q.number, 'title', q.title, 'customer', coalesce(nullif(c.company_name, ''), c.name), 'status', q.status, 'grand_total', q.grand_total, 'valid_until', q.valid_until, 'owner', m.name) as x
+      from q join public.customers c on c.organization_id = q.organization_id and c.id = q.customer_id
+      left join members m on m.user_id = q.owner_id
+      where q.status in ('pending_approval', 'approved', 'sent', 'viewed')
+      order by q.valid_until limit 100) s),
+  'expired', (select coalesce(jsonb_agg(x order by x->>'valid_until' desc), '[]'::jsonb) from (
+      select jsonb_build_object('id', q.id, 'number', q.number, 'title', q.title, 'customer', coalesce(nullif(c.company_name, ''), c.name), 'grand_total', q.grand_total, 'valid_until', q.valid_until, 'owner', m.name) as x
+      from q join public.customers c on c.organization_id = q.organization_id and c.id = q.customer_id
+      left join members m on m.user_id = q.owner_id
+      where q.status = 'expired' and q.valid_until between p_from - 1 and p_to
+      order by q.valid_until desc limit 100) s),
+  'outstanding', (select coalesce(jsonb_agg(x order by (x->>'balance')::numeric desc), '[]'::jsonb) from (
+      select jsonb_build_object('id', q.id, 'number', q.number, 'customer', coalesce(nullif(c.company_name, ''), c.name), 'customer_id', c.id, 'grand_total', q.grand_total, 'paid', q.paid, 'balance', q.grand_total - q.paid, 'accepted_on', q.accepted_on, 'owner', m.name) as x
+      from q join public.customers c on c.organization_id = q.organization_id and c.id = q.customer_id
+      left join members m on m.user_id = q.owner_id
+      where q.status = 'accepted' and q.grand_total > q.paid
+      order by q.grand_total - q.paid desc limit 200) s)
+);
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Grants: service role only
+-- ---------------------------------------------------------------------------
+revoke all on function private.quotation_paid(uuid, uuid) from public;
+revoke all on function private.quotation_pending_links(uuid, uuid) from public;
+revoke all on function private.next_receipt_number(uuid, date) from public;
+revoke all on function private.lock_payable_quotation(uuid, uuid) from public;
+revoke all on function public.record_payment(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.void_payment(uuid, uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.check_link_amount(uuid, uuid, numeric) from public, anon, authenticated;
+revoke all on function public.add_payment_link(uuid, uuid, uuid, numeric, text, text) from public, anon, authenticated;
+revoke all on function public.capture_link_payment(text, text, bigint, timestamptz) from public, anon, authenticated;
+revoke all on function public.close_payment_link(text, text) from public, anon, authenticated;
+revoke all on function public.sales_report(uuid, date, date, uuid) from public, anon, authenticated;
+grant execute on function private.quotation_paid(uuid, uuid) to service_role;
+grant execute on function private.quotation_pending_links(uuid, uuid) to service_role;
+grant execute on function private.next_receipt_number(uuid, date) to service_role;
+grant execute on function private.lock_payable_quotation(uuid, uuid) to service_role;
+grant execute on function public.record_payment(uuid, uuid, jsonb) to service_role;
+grant execute on function public.void_payment(uuid, uuid, uuid, text) to service_role;
+grant execute on function public.check_link_amount(uuid, uuid, numeric) to service_role;
+grant execute on function public.add_payment_link(uuid, uuid, uuid, numeric, text, text) to service_role;
+grant execute on function public.capture_link_payment(text, text, bigint, timestamptz) to service_role;
+grant execute on function public.close_payment_link(text, text) to service_role;
+grant execute on function public.sales_report(uuid, date, date, uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== supabase/migrations/20261212000200_billing_admin.sql =====
+-- Phase 7: subscription billing (Razorpay Subscriptions, behind config),
+-- plan usage, and helpers for the super admin panel.
+
+alter table public.organization_subscriptions
+  add column pending_plan_id uuid references public.subscription_plans(id),
+  add column pending_billing_cycle public.billing_cycle,
+  add column razorpay_subscription_url text check (razorpay_subscription_url is null or razorpay_subscription_url ~ '^https://');
+
+-- ---------------------------------------------------------------------------
+-- Usage against plan limits
+-- ---------------------------------------------------------------------------
+create or replace function public.org_usage(p_org uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'users', (select count(*) from public.organization_members m where m.organization_id = p_org and m.status = 'active')
+           + (select count(*) from public.invitations i where i.organization_id = p_org and i.accepted_at is null and i.revoked_at is null and i.expires_at > now()),
+    'quotations_this_month', coalesce((select u.quotations_created from public.subscription_usage u
+        where u.organization_id = p_org and u.period_start = date_trunc('month', now() at time zone 'Asia/Kolkata')::date), 0),
+    'products', (select count(*) from public.products p where p.organization_id = p_org and p.deleted_at is null),
+    'storage_mb', round(coalesce((select sum((o.metadata->>'size')::bigint) from storage.objects o
+        where o.bucket_id in ('org-assets', 'documents') and (storage.foldername(o.name))[1] = p_org::text), 0) / 1048576.0, 1)
+  )
+  where public.is_org_member(p_org) or public.is_platform_admin() or coalesce(auth.role(), '') = 'service_role';
+$$;
+revoke all on function public.org_usage(uuid) from public, anon;
+grant execute on function public.org_usage(uuid) to authenticated, service_role;
+
+-- Checks that an organization's current usage fits a plan before switching to it.
+create or replace function private.assert_fits_plan(p_org uuid, p_plan public.subscription_plans)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_usage jsonb := public.org_usage(p_org);
+  v_key text;
+  v_used numeric;
+begin
+  foreach v_key in array array['max_users:users:users', 'max_products:products:products'] loop
+    if jsonb_typeof(p_plan.limits -> split_part(v_key, ':', 1)) = 'number' then
+      v_used := (v_usage ->> split_part(v_key, ':', 2))::numeric;
+      if v_used > (p_plan.limits ->> split_part(v_key, ':', 1))::numeric then
+        raise exception 'You have % %, but the % plan allows %. Remove some first.', v_used, split_part(v_key, ':', 3), p_plan.name, p_plan.limits ->> split_part(v_key, ':', 1)
+          using errcode = '22023', hint = 'plan_limit:' || split_part(v_key, ':', 1);
+      end if;
+    end if;
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Choosing a plan
+-- ---------------------------------------------------------------------------
+-- Free plans (price 0 for the chosen cycle) switch at once.
+create or replace function public.choose_free_plan(p_org uuid, p_actor uuid, p_plan uuid, p_cycle public.billing_cycle)
+returns public.organization_subscriptions
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_plan public.subscription_plans;
+  v_row public.organization_subscriptions;
+begin
+  select * into v_plan from public.subscription_plans where id = p_plan and is_public and archived_at is null;
+  if not found then
+    raise exception 'Plan not available' using errcode = 'P0002';
+  end if;
+  if (case when p_cycle = 'yearly' then v_plan.price_yearly else v_plan.price_monthly end) > 0 then
+    raise exception 'This plan needs a payment' using errcode = '22023';
+  end if;
+  perform private.assert_fits_plan(p_org, v_plan);
+  update public.organization_subscriptions
+     set plan_id = v_plan.id, billing_cycle = p_cycle, status = 'active', trial_ends_at = null,
+         current_period_start = now(), current_period_end = null, cancel_at_period_end = false,
+         pending_plan_id = null, pending_billing_cycle = null, razorpay_subscription_id = null, razorpay_subscription_url = null
+   where organization_id = p_org
+  returning * into v_row;
+  if not found then
+    raise exception 'Subscription not found' using errcode = 'P0002';
+  end if;
+  return v_row;
+end;
+$$;
+
+-- Paid plans: the server created a Razorpay subscription; remember it until Razorpay confirms payment.
+create or replace function public.start_paid_plan(p_org uuid, p_plan uuid, p_cycle public.billing_cycle, p_subscription_id text, p_url text)
+returns public.organization_subscriptions
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_plan public.subscription_plans;
+  v_row public.organization_subscriptions;
+begin
+  select * into v_plan from public.subscription_plans where id = p_plan and is_public and archived_at is null;
+  if not found then
+    raise exception 'Plan not available' using errcode = 'P0002';
+  end if;
+  perform private.assert_fits_plan(p_org, v_plan);
+  update public.organization_subscriptions
+     set pending_plan_id = v_plan.id, pending_billing_cycle = p_cycle,
+         razorpay_subscription_id = p_subscription_id, razorpay_subscription_url = p_url
+   where organization_id = p_org
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+-- Applies a verified Razorpay subscription webhook. Returns the organization id, or null if unknown.
+create or replace function public.apply_subscription_event(p_subscription_id text, p_event text, p_period_start timestamptz, p_period_end timestamptz)
+returns uuid
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_row public.organization_subscriptions;
+  v_plan_name text;
+begin
+  select * into v_row from public.organization_subscriptions where razorpay_subscription_id = p_subscription_id for update;
+  if not found then
+    return null;
+  end if;
+  case p_event
+    when 'subscription.activated', 'subscription.charged', 'subscription.resumed' then
+      update public.organization_subscriptions
+         set plan_id = coalesce(pending_plan_id, plan_id), billing_cycle = coalesce(pending_billing_cycle, billing_cycle),
+             pending_plan_id = null, pending_billing_cycle = null,
+             status = 'active', trial_ends_at = null,
+             current_period_start = coalesce(p_period_start, current_period_start),
+             current_period_end = coalesce(p_period_end, current_period_end)
+       where id = v_row.id;
+    when 'subscription.pending', 'subscription.halted' then
+      update public.organization_subscriptions set status = 'past_due' where id = v_row.id and status = 'active';
+    when 'subscription.cancelled' then
+      update public.organization_subscriptions set status = 'cancelled', cancel_at_period_end = false where id = v_row.id;
+    when 'subscription.completed' then
+      update public.organization_subscriptions set status = 'expired' where id = v_row.id;
+    else
+      return v_row.organization_id;
+  end case;
+  select p.name into v_plan_name from public.organization_subscriptions s join public.subscription_plans p on p.id = s.plan_id where s.id = v_row.id;
+  perform private.notify_role(v_row.organization_id, 'owner', null, 'billing',
+    case p_event
+      when 'subscription.activated' then 'Subscription active: ' || v_plan_name
+      when 'subscription.charged' then 'Subscription renewed: ' || v_plan_name
+      when 'subscription.resumed' then 'Subscription resumed: ' || v_plan_name
+      when 'subscription.cancelled' then 'Subscription cancelled'
+      when 'subscription.completed' then 'Subscription ended'
+      else 'Payment problem with your subscription' end,
+    case when p_event in ('subscription.pending', 'subscription.halted') then 'Razorpay could not charge your payment method. Update it to keep your plan.' else null end,
+    '/settings/billing');
+  return v_row.organization_id;
+end;
+$$;
+
+-- Trials that ended without a paid plan move to "expired" (features off until a plan is chosen).
+create or replace function public.expire_trials()
+returns int
+language plpgsql
+set search_path = ''
+as $$
+declare
+  r record;
+  v_n int := 0;
+begin
+  for r in
+    update public.organization_subscriptions
+       set status = 'expired'
+     where status = 'trialing' and trial_ends_at is not null and trial_ends_at <= now()
+    returning organization_id
+  loop
+    perform private.notify_role(r.organization_id, 'owner', null, 'billing', 'Your free trial has ended',
+      'Choose a plan to keep using approvals, the customer portal and other features.', '/settings/billing');
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Platform statistics for the super admin panel
+-- ---------------------------------------------------------------------------
+create or replace function public.platform_stats()
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'organizations', (select count(*) from public.organizations where deleted_at is null),
+    'organizations_30d', (select count(*) from public.organizations where deleted_at is null and created_at > now() - interval '30 days'),
+    'suspended', (select count(*) from public.organizations where deleted_at is null and status = 'suspended'),
+    'users', (select count(*) from public.profiles),
+    'users_30d', (select count(*) from public.profiles where created_at > now() - interval '30 days'),
+    'quotations', (select count(*) from public.quotations where deleted_at is null),
+    'quotations_30d', (select count(*) from public.quotations where deleted_at is null and created_at > now() - interval '30 days'),
+    'payments_value_30d', (select coalesce(sum(amount), 0) from public.payments where status = 'captured' and paid_at > now() - interval '30 days'),
+    'by_status', (select coalesce(jsonb_object_agg(status, n), '{}'::jsonb) from (select status, count(*) n from public.organization_subscriptions group by status) s),
+    'by_plan', (select coalesce(jsonb_agg(jsonb_build_object('name', p.name, 'count', (select count(*) from public.organization_subscriptions s where s.plan_id = p.id and s.status in ('trialing', 'active', 'past_due'))) order by p.sort_order), '[]'::jsonb) from public.subscription_plans p where p.archived_at is null),
+    'mrr', (select coalesce(sum(case when s.billing_cycle = 'yearly' then p.price_yearly / 12 else p.price_monthly end), 0)
+            from public.organization_subscriptions s join public.subscription_plans p on p.id = s.plan_id where s.status in ('active', 'past_due')),
+    'webhook_errors_7d', (select count(*) from public.webhook_events where error is not null and processed_at is null and created_at > now() - interval '7 days'),
+    'webhooks_7d', (select count(*) from public.webhook_events where created_at > now() - interval '7 days')
+  );
+$$;
+
+revoke all on function private.assert_fits_plan(uuid, public.subscription_plans) from public;
+revoke all on function public.choose_free_plan(uuid, uuid, uuid, public.billing_cycle) from public, anon, authenticated;
+revoke all on function public.start_paid_plan(uuid, uuid, public.billing_cycle, text, text) from public, anon, authenticated;
+revoke all on function public.apply_subscription_event(text, text, timestamptz, timestamptz) from public, anon, authenticated;
+revoke all on function public.expire_trials() from public, anon, authenticated;
+revoke all on function public.platform_stats() from public, anon, authenticated;
+grant execute on function private.assert_fits_plan(uuid, public.subscription_plans) to service_role;
+grant execute on function public.choose_free_plan(uuid, uuid, uuid, public.billing_cycle) to service_role;
+grant execute on function public.start_paid_plan(uuid, uuid, public.billing_cycle, text, text) to service_role;
+grant execute on function public.apply_subscription_event(text, text, timestamptz, timestamptz) to service_role;
+grant execute on function public.expire_trials() to service_role;
+grant execute on function public.platform_stats() to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== supabase/migrations/20261213000100_service_role_grants.sql =====
+-- Supabase stopped granting table privileges on new public tables by default
+-- (new projects from May 2026, all projects from 30 Oct 2026). Our earlier
+-- migrations granted anon/authenticated explicitly, but relied on the old
+-- default for service_role, so every server-side write through the secret key
+-- (saving quotations, payments, the customer portal, webhooks, the daily job
+-- and the admin panel) failed with "permission denied".
+--
+-- service_role is only used on the server, after our own permission checks,
+-- and already bypasses RLS, so it gets full access to the public schema.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select, update on all sequences in schema public to service_role;
+
+-- Tables and sequences created by later migrations get the same grants.
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select, update on sequences to service_role;
 
 -- ===== supabase/seed.sql =====
 -- Seed data for local development and new environments.
