@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CalendarPlus, Check } from "lucide-react";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
@@ -15,7 +15,7 @@ export function NewFollowUp({ quotationId, customerId, customers, members, defau
   quotationId?: string; customerId?: string; customers?: Opt[]; members?: Opt[]; defaultDue: string; label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState(createFollowUp, null);
+  const [state, action, , actionOnReset] = useFormAction(createFollowUp, null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close after a successful submit
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
   const e = (n: string) => fieldError(state, n);
@@ -23,7 +23,7 @@ export function NewFollowUp({ quotationId, customerId, customers, members, defau
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="secondary"><CalendarPlus className="size-4" /> {label}</Button></DialogTrigger>
       <DialogContent title="Schedule a follow-up" description="It shows on the dashboard and in Follow-ups until it's done.">
-        <form action={action} className="grid gap-4">
+        <form action={action} onReset={actionOnReset} className="grid gap-4">
           {quotationId && <input type="hidden" name="quotationId" value={quotationId} />}
           {customerId && <input type="hidden" name="customerId" value={customerId} />}
           {!quotationId && !customerId && customers && (
@@ -58,14 +58,14 @@ export function NewFollowUp({ quotationId, customerId, customers, members, defau
 
 export function CompleteFollowUp({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState(closeFollowUp, null);
+  const [state, action, , actionOnReset] = useFormAction(closeFollowUp, null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close after a successful submit
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost"><Check className="size-4" /> Done</Button></DialogTrigger>
       <DialogContent title="Close follow-up">
-        <form action={action} className="grid gap-4">
+        <form action={action} onReset={actionOnReset} className="grid gap-4">
           <input type="hidden" name="id" value={id} />
           <Field label="Outcome" htmlFor={`outcome-${id}`} optional><Textarea id={`outcome-${id}`} name="outcome" rows={3} maxLength={2000} placeholder="e.g. Customer will confirm by Friday" /></Field>
           {state && !state.ok && <FormMessage state={state} />}

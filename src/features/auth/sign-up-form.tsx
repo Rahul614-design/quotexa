@@ -1,15 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
+
 import { Input } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { signUp } from "@/server/actions/auth";
 
 export function SignUpForm({ invite, defaultEmail }: { invite?: string; defaultEmail?: string }) {
-  const [state, action] = useActionState(signUp, null);
+  const [state, action, , actionOnReset] = useFormAction(signUp, null);
   const err = (n: string) => fieldError(state, n);
   return (
-    <form action={action} className="flex flex-col gap-4" noValidate>
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4" noValidate>
       <FormMessage state={state} />
       {invite && <input type="hidden" name="invite" value={invite} />}
       <Field label="Full name" htmlFor="fullName" error={err("fullName")}>

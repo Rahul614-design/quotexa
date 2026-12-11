@@ -1,21 +1,21 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Input, NativeSelect } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { ROLE_LABELS, type OrgRole } from "@/lib/permissions";
 import { inviteMember } from "@/server/actions/team";
 import { ShareLink } from "./share-link";
 
 export function InviteForm({ assignable }: { assignable: OrgRole[] }) {
-  const [state, action] = useActionState(inviteMember, null);
+  const [state, action, , actionOnReset] = useFormAction(inviteMember, null);
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (state?.ok) formRef.current?.reset();
   }, [state]);
   const err = (n: string) => fieldError(state, n);
   return (
-    <form ref={formRef} action={action} className="flex flex-col gap-3" noValidate>
+    <form ref={formRef} action={action} onReset={actionOnReset} className="flex flex-col gap-3" noValidate>
       <FormMessage state={state} />
       {state?.ok && state.data.shareUrl && <ShareLink url={state.data.shareUrl} />}
       <div className="grid gap-3 sm:grid-cols-[1fr_200px_auto] sm:items-end">

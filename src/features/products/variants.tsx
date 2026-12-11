@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, FormMessage, SubmitButton, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { formatINR } from "@/lib/money";
 import { saveVariant, setVariantArchived } from "@/server/actions/products";
 import { AttributesEditor } from "./attributes-editor";
@@ -12,14 +12,14 @@ import { AttributesEditor } from "./attributes-editor";
 export type Variant = { id: string; name: string; sku: string | null; selling_price: string | null; cost_price: string | null; attributes: Record<string, string>; deleted_at: string | null };
 
 function VariantForm({ productId, variant, onDone }: { productId: string; variant?: Variant; onDone: () => void }) {
-  const [state, action] = useActionState(async (prev: Parameters<typeof saveVariant>[0], fd: FormData) => {
+  const [state, action, , actionOnReset] = useFormAction(async (prev: Parameters<typeof saveVariant>[0], fd: FormData) => {
     const r = await saveVariant(prev, fd);
     if (r.ok) onDone();
     return r;
   }, null);
   const err = (n: string) => fieldError(state, n);
   return (
-    <form action={action} className="grid gap-3 rounded-lg border border-line bg-canvas/50 p-4">
+    <form action={action} onReset={actionOnReset} className="grid gap-3 rounded-lg border border-line bg-canvas/50 p-4">
       <FormMessage state={state} />
       <input type="hidden" name="productId" value={productId} />
       {variant && <input type="hidden" name="id" value={variant.id} />}
@@ -47,9 +47,9 @@ function VariantForm({ productId, variant, onDone }: { productId: string; varian
 }
 
 function ArchiveVariant({ productId, variant }: { productId: string; variant: Variant }) {
-  const [, action] = useActionState(setVariantArchived, null);
+  const [, action, , actionOnReset] = useFormAction(setVariantArchived, null);
   return (
-    <form action={action}>
+    <form action={action} onReset={actionOnReset}>
       <input type="hidden" name="id" value={variant.id} />
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="archived" value={variant.deleted_at ? "false" : "true"} />

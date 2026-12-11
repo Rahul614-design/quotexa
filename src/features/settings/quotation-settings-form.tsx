@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { GST_RATES } from "@/lib/india";
 import { saveQuotationSettings } from "@/server/actions/settings";
@@ -13,7 +13,7 @@ export type QuotationSettings = {
 };
 
 export function QuotationSettingsForm({ s, preview, canBrand }: { s: QuotationSettings; preview: string; canBrand: boolean }) {
-  const [state, action] = useActionState(saveQuotationSettings, null);
+  const [state, action, , actionOnReset] = useFormAction(saveQuotationSettings, null);
   const e = (n: string) => fieldError(state, n);
   const check = (name: string, label: string, checked: boolean, hint?: string) => (
     <label className="flex items-start gap-2 text-sm">
@@ -22,7 +22,7 @@ export function QuotationSettingsForm({ s, preview, canBrand }: { s: QuotationSe
     </label>
   );
   return (
-    <form action={action} className="grid gap-8">
+    <form action={action} onReset={actionOnReset} className="grid gap-8">
       <FormMessage state={state} />
       <section className="grid gap-4 sm:grid-cols-2">
         <h2 className="text-base font-semibold sm:col-span-2">Numbering</h2>

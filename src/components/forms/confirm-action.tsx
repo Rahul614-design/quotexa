@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useFormAction } from "@/components/forms/form-parts";
+import { useEffect, useState } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import type { FormState } from "@/lib/action-result";
@@ -25,14 +26,14 @@ export function ConfirmAction({
   children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [state, formAction] = useActionState(action, null);
+  const [state, formAction, , formActionOnReset] = useFormAction(action, null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close after a successful submit
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button type="button" variant={variant} size={size}>{label}</Button></DialogTrigger>
       <DialogContent title={title} description={description}>
-        <form action={formAction} className="flex flex-col gap-4">
+        <form action={formAction} onReset={formActionOnReset} className="flex flex-col gap-4">
           {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
           {children}
           {state && !state.ok && <FormMessage state={state} />}

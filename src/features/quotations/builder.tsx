@@ -281,7 +281,7 @@ export function QuotationBuilder({
                             </div>
                             {e("discountValue") && <p className="text-xs text-red-600">{e("discountValue")}</p>}
                           </div>
-                          <div className="col-span-2 text-right sm:col-span-1">
+                          <div className="text-right">
                             <Label className="text-xs">Amount</Label>
                             <p className="tabular h-10 content-center text-sm font-medium">{lr ? formatINR(lr.taxableAmount) : "—"}</p>
                           </div>

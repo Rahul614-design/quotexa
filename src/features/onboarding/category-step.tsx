@@ -1,15 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
-import { FormMessage, SubmitButton, fieldError } from "@/components/forms/form-parts";
+
+import { FormMessage, SubmitButton, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { BUSINESS_CATEGORIES } from "@/lib/india";
 import { saveCategory } from "@/server/actions/organization";
 
 export function CategoryStep({ current }: { current: string | null }) {
-  const [state, action] = useActionState(saveCategory, null);
+  const [state, action, , actionOnReset] = useFormAction(saveCategory, null);
   const error = fieldError(state, "businessCategory");
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4">
       <FormMessage state={state} />
       <fieldset aria-describedby={error ? "category-error" : undefined}>
         <legend className="sr-only">Business category</legend>

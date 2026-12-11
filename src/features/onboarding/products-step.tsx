@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { COMMON_UNITS, GST_RATES } from "@/lib/india";
 import { saveInitialProducts } from "@/server/actions/organization";
 
@@ -12,7 +12,7 @@ type Row = { key: number; name: string; unit: string; sellingPrice: string; taxR
 const blank = (key: number): Row => ({ key, name: "", unit: "nos", sellingPrice: "", taxRate: "18" });
 
 export function ProductsStep() {
-  const [state, action] = useActionState(saveInitialProducts, null);
+  const [state, action, , actionOnReset] = useFormAction(saveInitialProducts, null);
   const [rows, setRows] = useState<Row[]>([blank(1), blank(2), blank(3)]);
   const filled = rows.filter((r) => r.name.trim() !== "" || r.sellingPrice.trim() !== "");
   const payload = JSON.stringify({ products: filled.map((r) => ({ name: r.name, unit: r.unit, sellingPrice: r.sellingPrice, taxRate: r.taxRate })) });
@@ -22,7 +22,7 @@ export function ProductsStep() {
     state && !state.ok ? state.fieldErrors?.[`payload.products.${index}.${field}`]?.[0] : undefined;
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4">
       <FormMessage state={state} />
       <input type="hidden" name="payload" value={payload} />
       <div className="hidden grid-cols-[1fr_110px_140px_100px_36px] gap-2 px-1 text-xs font-medium text-ink-muted sm:grid">

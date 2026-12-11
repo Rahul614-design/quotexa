@@ -1,17 +1,17 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, type OrgRole } from "@/lib/permissions";
 import { sendOnboardingInvites } from "@/server/actions/organization";
 
 type Row = { key: number; email: string; role: OrgRole };
 
 export function TeamStep({ assignable, maxUsers }: { assignable: OrgRole[]; maxUsers: number | null }) {
-  const [state, action] = useActionState(sendOnboardingInvites, null);
+  const [state, action, , actionOnReset] = useFormAction(sendOnboardingInvites, null);
   const defaultRole = assignable.includes("sales_executive") ? "sales_executive" : assignable[0];
   const [rows, setRows] = useState<Row[]>([{ key: 1, email: "", role: defaultRole }]);
   const filled = rows.filter((r) => r.email.trim() !== "");
@@ -19,7 +19,7 @@ export function TeamStep({ assignable, maxUsers }: { assignable: OrgRole[]; maxU
   const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form action={action} onReset={actionOnReset} className="flex flex-col gap-4">
       <FormMessage state={state} />
       <input type="hidden" name="payload" value={payload} />
       <div className="flex flex-col gap-3">

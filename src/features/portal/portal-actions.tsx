@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, MessageSquare, PencilLine, XCircle } from "lucide-react";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { portalAction, portalRecordView } from "@/server/actions/portal";
@@ -18,11 +18,11 @@ type Mode = "accept" | "reject" | "comment" | "change" | null;
 
 export function PortalActions({ token, canDecide }: { token: string; canDecide: boolean }) {
   const [mode, setMode] = useState<Mode>(null);
-  const [state, action] = useActionState(portalAction, null);
+  const [state, action, , actionOnReset] = useFormAction(portalAction, null);
   const done = state?.ok;
   if (done) return <FormMessage state={state} />;
   const form = (act: string, body: React.ReactNode, submit: string, variant: "primary" | "danger" | "secondary" = "primary") => (
-    <form action={action} className="grid gap-3 rounded-lg border border-line bg-canvas/60 p-4">
+    <form action={action} onReset={actionOnReset} className="grid gap-3 rounded-lg border border-line bg-canvas/60 p-4">
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="action" value={act} />
       {body}

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+
 import { Copy, Download, Pencil } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
-import { FormMessage, SubmitButton } from "@/components/forms/form-parts";
+import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { changeQuotationStatus, deleteDraftQuotation, duplicateQuotation } from "@/server/actions/quotations";
@@ -13,7 +13,7 @@ import { RevokeLinks, SendQuotation, SubmitForApproval } from "./share-panel";
 export function QuotationActions({ id, status, canEdit, canCreate, approvalPending, hasRules, hasEmail, emailReady, hasLink }: {
   id: string; status: string; canEdit: boolean; canCreate: boolean; approvalPending: boolean; hasRules: boolean; hasEmail: boolean; emailReady: boolean; hasLink: boolean;
 }) {
-  const [dupState, dup] = useActionState(duplicateQuotation, null);
+  const [dupState, dup, , dupOnReset] = useFormAction(duplicateQuotation, null);
   const editable = ["draft", "pending_approval", "approved", "sent", "viewed"].includes(status);
   const open = ["sent", "viewed", "approved"].includes(status);
   return (
@@ -22,7 +22,7 @@ export function QuotationActions({ id, status, canEdit, canCreate, approvalPendi
         <Button asChild variant="secondary" size="sm"><a href={`/quotations/${id}/pdf`} target="_blank" rel="noopener"><Download className="size-4" /> PDF</a></Button>
         {canEdit && editable && <Button asChild variant="secondary" size="sm"><Link href={`/quotations/${id}/edit`}><Pencil className="size-4" /> Edit</Link></Button>}
         {canCreate && (
-          <form action={dup}>
+          <form action={dup} onReset={dupOnReset}>
             <input type="hidden" name="id" value={id} />
             <SubmitButton size="sm" variant="secondary" pendingLabel="Copying…"><Copy className="size-4" /> Duplicate</SubmitButton>
           </form>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { INDIAN_STATES } from "@/lib/india";
 import type { Address } from "@/lib/validation/customer";
 import { createCustomer, updateCustomer } from "@/server/actions/customers";
@@ -52,14 +52,14 @@ function AddressFields({ prefix, value, err }: { prefix: "billing" | "shipping";
 }
 
 export function CustomerForm({ initial, members, canAssign }: { initial?: CustomerFormValues; members: Member[]; canAssign: boolean }) {
-  const [state, action] = useActionState(initial?.id ? updateCustomer : createCustomer, null);
+  const [state, action, , actionOnReset] = useFormAction(initial?.id ? updateCustomer : createCustomer, null);
   const err = (n: string) => fieldError(state, n);
   const [type, setType] = useState(initial?.type ?? "business");
   const sameInitially = !initial || JSON.stringify(initial.billing_address) === JSON.stringify(initial.shipping_address);
   const [same, setSame] = useState(sameInitially);
 
   return (
-    <form action={action} className="grid gap-6" noValidate>
+    <form action={action} onReset={actionOnReset} className="grid gap-6" noValidate>
       <FormMessage state={state} />
       {initial?.id && <input type="hidden" name="id" value={initial.id} />}
       <Card>

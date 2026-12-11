@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy, IndianRupee, Link2 } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { createQuotationPaymentLink, recordPayment, voidPayment } from "@/server
 
 export function RecordPayment({ quotationId, balance, today }: { quotationId: string; balance: string; today: string }) {
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState(recordPayment, null);
+  const [state, action, , actionOnReset] = useFormAction(recordPayment, null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close after a successful submit
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
   const e = (n: string) => fieldError(state, n);
@@ -20,7 +20,7 @@ export function RecordPayment({ quotationId, balance, today }: { quotationId: st
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm"><IndianRupee className="size-4" /> Record payment</Button></DialogTrigger>
       <DialogContent title="Record a payment" description={`Balance due: ₹${balance}. A receipt number is given automatically.`}>
-        <form action={action} className="grid gap-4">
+        <form action={action} onReset={actionOnReset} className="grid gap-4">
           <input type="hidden" name="quotationId" value={quotationId} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Amount (₹)" htmlFor="amount" error={e("amount")}>
@@ -48,7 +48,7 @@ export function RecordPayment({ quotationId, balance, today }: { quotationId: st
 }
 
 export function PaymentLinkButton({ quotationId, balance }: { quotationId: string; balance: string }) {
-  const [state, action] = useActionState(createQuotationPaymentLink, null);
+  const [state, action, , actionOnReset] = useFormAction(createQuotationPaymentLink, null);
   const [copied, setCopied] = useState(false);
   const data = state?.ok ? state.data : null;
   const e = (n: string) => fieldError(state, n);
@@ -57,7 +57,7 @@ export function PaymentLinkButton({ quotationId, balance }: { quotationId: strin
       <DialogTrigger asChild><Button size="sm" variant="secondary"><Link2 className="size-4" /> Payment link</Button></DialogTrigger>
       <DialogContent title={data ? "Payment link ready" : "Collect online with Razorpay"} description={data ? "Send it to the customer. The payment is recorded automatically when they pay." : "The customer pays by UPI, card or net banking on Razorpay's secure page."}>
         {!data ? (
-          <form action={action} className="grid gap-4">
+          <form action={action} onReset={actionOnReset} className="grid gap-4">
             <input type="hidden" name="quotationId" value={quotationId} />
             <Field label="Amount (₹)" htmlFor="link-amount" error={e("amount")} hint="Ask for an advance or the full balance.">
               <Input id="link-amount" name="amount" inputMode="decimal" defaultValue={balance} required aria-invalid={e("amount") ? true : undefined} />

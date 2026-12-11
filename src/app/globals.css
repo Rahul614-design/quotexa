@@ -39,6 +39,11 @@
     @apply bg-canvas text-ink font-sans;
     font-feature-settings: "cv11", "ss01";
   }
+  /* Long emails, links and names wrap instead of pushing the page sideways. */
+  dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Amounts line up in tables and summaries. */
   .tabular {
     font-variant-numeric: tabular-nums;

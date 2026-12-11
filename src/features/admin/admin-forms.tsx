@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
-import { Field, FormMessage, SubmitButton, a11y, fieldError } from "@/components/forms/form-parts";
+import { Field, FormMessage, SubmitButton, a11y, fieldError, useFormAction } from "@/components/forms/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
@@ -21,9 +21,9 @@ export function OrgStatusControl({ organizationId, status }: { organizationId: s
 }
 
 export function SubscriptionForm({ organizationId, plans, current }: { organizationId: string; plans: { id: string; name: string }[]; current: { planId: string; status: string; trialEndsAt: string; periodEnd: string } }) {
-  const [state, action] = useActionState(updateOrganizationSubscription, null);
+  const [state, action, , actionOnReset] = useFormAction(updateOrganizationSubscription, null);
   return (
-    <form action={action} className="grid gap-3">
+    <form action={action} onReset={actionOnReset} className="grid gap-3">
       <input type="hidden" name="organizationId" value={organizationId} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Plan" htmlFor="planId"><NativeSelect {...a11y("planId")} defaultValue={current.planId}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</NativeSelect></Field>
@@ -51,15 +51,15 @@ const FEATURE_NAMES: Record<string, string> = {
 
 export function PlanDialog({ plan }: { plan?: AdminPlan }) {
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState(savePlan, null);
+  const [state, action, , actionOnReset] = useFormAction(savePlan, null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close after a successful save
   useEffect(() => { if (state?.ok) setOpen(false); }, [state]);
   const e = (n: string) => fieldError(state, n);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{plan ? <Button size="sm" variant="ghost"><Pencil className="size-4" /> Edit</Button> : <Button size="sm"><Plus className="size-4" /> New plan</Button>}</DialogTrigger>
-      <DialogContent title={plan ? `Edit ${plan.name}` : "New plan"} description="Changes apply to every organization on this plan straight away." className="max-h-[90dvh] max-w-2xl overflow-y-auto">
-        <form action={action} className="grid gap-4">
+      <DialogContent title={plan ? `Edit ${plan.name}` : "New plan"} description="Changes apply to every organization on this plan straight away." className="max-w-2xl">
+        <form action={action} onReset={actionOnReset} className="grid gap-4">
           <input type="hidden" name="id" value={plan?.id ?? ""} />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Name" htmlFor="p-name" error={e("name")}><Input id="p-name" name="name" defaultValue={plan?.name} required maxLength={80} /></Field>
@@ -103,10 +103,10 @@ export function PlanDialog({ plan }: { plan?: AdminPlan }) {
 }
 
 export function AnnouncementForm() {
-  const [state, action] = useActionState(createAnnouncement, null);
+  const [state, action, , actionOnReset] = useFormAction(createAnnouncement, null);
   const e = (n: string) => fieldError(state, n);
   return (
-    <form action={action} className="grid gap-3">
+    <form action={action} onReset={actionOnReset} className="grid gap-3">
       <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
         <Field label="Title" htmlFor="title" error={e("title")}><Input {...a11y("title", e("title"))} required maxLength={160} /></Field>
         <Field label="Level" htmlFor="level"><NativeSelect {...a11y("level")} defaultValue="info"><option value="info">Info</option><option value="warning">Warning</option><option value="critical">Critical</option></NativeSelect></Field>
