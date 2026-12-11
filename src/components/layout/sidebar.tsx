@@ -51,7 +51,7 @@ function NavLinks({ role, onNavigate }: { role: OrgRole; onNavigate?: () => void
 
 export function Sidebar({ role, orgSwitcher }: { role: OrgRole; orgSwitcher: React.ReactNode }) {
   return (
-    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 bg-navy-900 py-5 lg:flex">
+    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 overflow-y-auto overscroll-contain bg-navy-900 py-5 lg:flex">
       <Link href="/dashboard" className="px-6" aria-label="Dashboard"><Logo inverted /></Link>
       <div className="px-3">{orgSwitcher}</div>
       <NavLinks role={role} />

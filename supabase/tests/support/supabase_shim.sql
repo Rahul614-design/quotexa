@@ -10,9 +10,10 @@ do $$ begin
 end $$;
 
 grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+-- Supabase projects created from mid-2026 (and every project from 30 Oct 2026)
+-- no longer grant table or sequence privileges on new public tables to anon,
+-- authenticated or service_role. Mirror that here so tests catch missing grants.
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 
 create schema if not exists auth;
 grant usage on schema auth to anon, authenticated, service_role;
