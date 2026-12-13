@@ -78,7 +78,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {banner && <Alert tone={BANNERS[banner].tone} className="mb-6">{BANNERS[banner].text}</Alert>}
       {sub && ["expired", "cancelled", "past_due"].includes(sub.status) && (
         <Alert tone="error" className="mb-6">
-          {sub.status === "past_due" ? "Your last subscription payment failed." : "Your plan has ended, so plan features such as approvals and the customer portal are off."}{" "}
+          {sub.status === "past_due" ? "Your last subscription payment failed." : "Your free trial or plan has ended, so creating and sending quotations is paused. Your data is safe."}{" "}
           {can(membership.role, "org.update") ? <Link href="/settings/billing" className="font-medium underline">Go to Plan and billing</Link> : "Please ask the owner to choose a plan."}
         </Alert>
       )}

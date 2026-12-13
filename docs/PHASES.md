@@ -89,8 +89,20 @@
 - Tests: 126 in total, including 5 database tests for billing and platform admin access and 4 unit tests for the admin forms.
 - Configuration:
   - Make yourself a platform admin: in Supabase > SQL Editor run `insert into public.platform_admins (user_id, note) select id, 'founder' from auth.users where email = 'YOUR LOGIN EMAIL';`
-  - Set real plan prices in `/admin/plans` (they are 0 placeholders).
-  - To sell paid plans online: create a Razorpay plan for each paid plan and cycle (Razorpay Dashboard > Subscriptions > Plans), paste the plan ids in `/admin/plans`, and add the subscription events (`subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `subscription.resumed`) to the Razorpay webhook.
+  - Plan prices are set (see "Plan prices and paid access" below) and can be changed in `/admin/plans`.
+  - To sell paid plans online: add the Razorpay keys and webhook (see below). Razorpay plans are created automatically.
+
+## Plan prices and paid access (2026-12-13)
+
+- Prices (include GST, if any): Starter ₹499/month or ₹4,990/year; Professional ₹1,499/month or ₹14,990/year; Business ₹3,999/month or ₹39,990/year. Yearly is 10 months' price (2 months free). New businesses get a 14-day Professional trial with no card.
+- After the trial ends, or when a paid plan is cancelled or Razorpay gives up collecting a renewal (`subscription.halted`), the business can sign in and see everything, and edit drafts, but can't create new quotations or send quotations until it chooses a plan. A failed payment that Razorpay is still retrying (`subscription.pending`) keeps everything working. Enforced in the database by the `quotations_require_live_subscription` trigger and `org_subscription_live()`.
+- Razorpay plans: at checkout the app reuses the plan id saved on the Quotexa plan if its price and cycle still match, otherwise creates a new Razorpay plan and saves its id. Changing a price in `/admin/plans` therefore just works; existing subscribers stay on their old price.
+- Homepage shows a pricing section read from the plans table.
+- Go-live checklist (Rahul, in Razorpay and Vercel):
+  1. Razorpay account activated (KYC done) and Subscriptions enabled.
+  2. Razorpay Dashboard > Account & Settings > API keys: generate Live keys.
+  3. Razorpay Dashboard > Account & Settings > Webhooks > Add new webhook: URL `https://quotexa.in/api/webhooks/razorpay`, a secret of your choice, and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`, `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `subscription.resumed`.
+  4. Vercel > quotexa > Settings > Environment Variables (Production), type Secret: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. Then redeploy.
 
 ## Phase 8: next
 

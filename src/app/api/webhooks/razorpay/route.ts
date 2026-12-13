@@ -15,7 +15,8 @@ type RazorpayEvent = { event: string; created_at?: number; payload: Record<strin
  *   Secret  the same value as RAZORPAY_WEBHOOK_SECRET
  *   Events  payment_link.paid, payment_link.expired, payment_link.cancelled,
  *           subscription.activated, subscription.charged, subscription.pending,
- *           subscription.halted, subscription.cancelled, subscription.completed
+ *           subscription.halted, subscription.cancelled, subscription.completed,
+ *           subscription.resumed
  *
  * The signature is checked on the raw body before anything is read. Each event
  * is stored once (webhook_events is unique on provider + event id), so Razorpay's

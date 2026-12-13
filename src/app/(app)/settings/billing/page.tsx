@@ -29,13 +29,14 @@ export default async function BillingPage() {
   const cards: PlanCard[] = (plans ?? []).map((p) => ({
     id: p.id, name: p.name, description: p.description, priceMonthly: String(p.price_monthly), priceYearly: String(p.price_yearly),
     limits: describeLimits(p.limits as Record<string, unknown>), features: describeFeatures(p.features as Record<string, unknown>),
-    current: p.id === plan?.id && sub?.status !== "expired" && sub?.status !== "cancelled", pending: p.id === sub?.pending_plan_id,
+    current: p.id === plan?.id && sub?.status !== "expired" && sub?.status !== "cancelled", pending: p.id === sub?.pending_plan_id, trial: sub?.status === "trialing",
   }));
 
   return (
     <>
       <PageHeader title="Plan and billing" description="Your plan, what you're using, and upgrades." />
-      {sub?.status === "expired" && <Alert tone="error" className="mb-6">Your {plan?.name ?? ""} {sub.trial_ends_at ? "trial" : "plan"} has ended, so plan features are off. Choose a plan below to turn them back on. Your data is safe.</Alert>}
+      {sub?.status === "cancelled" && <Alert tone="error" className="mb-6">Your subscription was cancelled, so creating and sending quotations is paused. Choose a plan below to carry on. Your data is safe.</Alert>}
+      {sub?.status === "expired" && <Alert tone="error" className="mb-6">Your {plan?.name ?? ""} {sub.trial_ends_at ? "trial" : "plan"} has ended, so creating and sending quotations is paused. Choose a plan below to carry on. Your data is safe and you can still see everything.</Alert>}
       {sub?.status === "past_due" && <Alert tone="error" className="mb-6">Razorpay could not collect your last payment. Please update your payment method from the link in Razorpay&apos;s email to keep your plan.</Alert>}
       {sub?.pending_plan_id && sub.razorpay_subscription_url && isOwner && <Alert className="mb-6">Your upgrade is waiting for payment. <a className="font-medium underline" href={sub.razorpay_subscription_url}>Complete payment on Razorpay</a>. Your plan changes as soon as Razorpay confirms it.</Alert>}
 
@@ -44,7 +45,7 @@ export default async function BillingPage() {
           <CardHeader><CardTitle>Current plan</CardTitle></CardHeader>
           <CardContent className="grid gap-2 text-sm">
             <div className="flex items-center gap-2"><span className="text-xl font-semibold text-navy-900">{plan?.name ?? "No plan"}</span>{sub && <Badge tone={sub.status === "active" ? "success" : sub.status === "trialing" ? "info" : "danger"}>{SUBSCRIPTION_STATUS_LABELS[sub.status] ?? sub.status}</Badge>}</div>
-            {trialLeft !== null && <p className="text-ink-muted">{trialLeft} day{trialLeft === 1 ? "" : "s"} left in your free trial (ends {formatDate(sub!.trial_ends_at)}).</p>}
+            {trialLeft !== null && <p className="text-ink-muted">{trialLeft} day{trialLeft === 1 ? "" : "s"} left in your free trial (ends {formatDate(sub!.trial_ends_at)}). Choose a plan before then to keep creating and sending quotations.</p>}
             {sub?.status === "active" && sub.current_period_end && <p className="text-ink-muted">{sub.cancel_at_period_end ? "Ends" : "Renews"} on {formatDate(sub.current_period_end)} · billed {sub.billing_cycle}.</p>}
             {isOwner && sub?.status === "active" && sub.current_period_end && !sub.cancel_at_period_end && <div><CancelPlan /></div>}
           </CardContent>

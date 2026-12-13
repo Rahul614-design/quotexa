@@ -8,6 +8,7 @@ let owner: string, outsider: string, platformAdmin: string, org: string;
 let starter: string, paid: string;
 
 const svc = <T,>(sql: string, params: unknown[] = []) => asUser(null, async (q) => q<T>(sql, params), { role: "service_role", commit: true });
+const liveNow = async () => (await admin<{ live: boolean }>(`select public.org_subscription_live($1) as live`, [org]))[0].live;
 const sub = async () => (await admin<{ status: string; plan_id: string; pending_plan_id: string | null; billing_cycle: string }>(`select status, plan_id, pending_plan_id, billing_cycle from public.organization_subscriptions where organization_id = $1`, [org]))[0];
 
 d("billing and platform admin", () => {
@@ -15,7 +16,10 @@ d("billing and platform admin", () => {
     [owner, outsider, platformAdmin] = (await Promise.all([createUser(), createUser(), createUser()])).map((u) => u.id);
     org = await createOrg(owner, "Billing Co");
     await admin(`insert into public.platform_admins (user_id) values ($1)`, [platformAdmin]);
-    [{ id: starter }] = await admin<{ id: string }>(`select id from public.subscription_plans where code = 'starter'`);
+    [{ id: starter }] = await admin<{ id: string }>(
+      `insert into public.subscription_plans (code, name, price_monthly, price_yearly, limits, sort_order) values ($1, 'Starter', 0, 0, '{"max_users": 3}', 98) returning id`,
+      [`free_${randomUUID().slice(0, 8)}`],
+    );
     [{ id: paid }] = await admin<{ id: string }>(
       `insert into public.subscription_plans (code, name, price_monthly, price_yearly, limits, features, sort_order) values ($1, 'Paid test', 999, 9990, '{"max_users": 50}', '{"approvals": true}', 99) returning id`,
       [`paid_${randomUUID().slice(0, 8)}`],
@@ -48,10 +52,16 @@ d("billing and platform admin", () => {
     const [{ apply_subscription_event: orgId }] = await svc<{ apply_subscription_event: string }>("select public.apply_subscription_event($1, 'subscription.activated', now(), now() + interval '1 year')", [subId]);
     expect(orgId).toBe(org);
     expect(await sub()).toMatchObject({ status: "active", plan_id: paid, pending_plan_id: null, billing_cycle: "yearly" });
-    await svc("select public.apply_subscription_event($1, 'subscription.halted', null, null)", [subId]);
+    await svc("select public.apply_subscription_event($1, 'subscription.pending', null, null)", [subId]);
     expect((await sub()).status).toBe("past_due");
+    expect(await liveNow()).toBe(true);
+    await svc("select public.apply_subscription_event($1, 'subscription.halted', null, null)", [subId]);
+    expect((await sub()).status).toBe("expired");
+    expect(await liveNow()).toBe(false);
+    await svc("select public.apply_subscription_event($1, 'subscription.resumed', null, null)", [subId]);
+    expect((await sub()).status).toBe("active");
     const notes = await admin(`select 1 from public.notifications where organization_id = $1 and user_id = $2 and type = 'billing'`, [org, owner]);
-    expect(notes.length).toBe(2);
+    expect(notes.length).toBe(4);
     const [{ apply_subscription_event: unknown }] = await svc<{ apply_subscription_event: string | null }>("select public.apply_subscription_event('sub_nope', 'subscription.activated', null, null)");
     expect(unknown).toBeNull();
   });

@@ -6,7 +6,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { authorize } from "@/server/auth/session";
 import { createAdminClient } from "@/server/db/admin";
 import { fromDbError, UserFacingError } from "@/server/errors";
-import { cancelSubscription, createSubscription, isRazorpayConfigured } from "@/server/integrations/razorpay";
+import { cancelSubscription, createSubscription, ensurePlan, isRazorpayConfigured, toPaise } from "@/server/integrations/razorpay";
 import { logActivity } from "@/server/services/activity";
 import { formToObject, runAction } from "./run";
 
@@ -31,9 +31,15 @@ export async function choosePlan(_prev: unknown, formData: FormData): Promise<Ac
     }
 
     if (!isRazorpayConfigured()) throw new UserFacingError("Online payment for plans is not set up yet. Please contact support to upgrade.");
-    const razorpayPlanId = cycle === "yearly" ? plan.razorpay_plan_id_yearly : plan.razorpay_plan_id_monthly;
-    if (!razorpayPlanId) throw new UserFacingError(`The ${plan.name} plan can't be bought ${cycle} online yet. Please contact support.`);
-    const subscription = await createSubscription({ razorpayPlanId, yearly: cycle === "yearly", organizationId: org, planId });
+    const yearly = cycle === "yearly";
+    const column = yearly ? "razorpay_plan_id_yearly" : "razorpay_plan_id_monthly";
+    const rzp = await ensurePlan({ savedId: plan[column], name: plan.name, yearly, amountPaise: toPaise(String(yearly ? plan.price_yearly : plan.price_monthly)), quotexaPlanId: plan.id });
+    if (rzp.created) {
+      const { error: saveError } = await admin.from("subscription_plans").update({ [column]: rzp.id }).eq("id", plan.id);
+      if (saveError) console.error("[razorpay] could not save new plan id", plan.id, rzp.id, saveError.message);
+    }
+    const razorpayPlanId = rzp.id;
+    const subscription = await createSubscription({ razorpayPlanId, yearly, organizationId: org, planId });
     const { error } = await admin.rpc("start_paid_plan", { p_org: org, p_plan: planId, p_cycle: cycle, p_subscription_id: subscription.id, p_url: subscription.short_url });
     if (error) {
       await cancelSubscription(subscription.id, false).catch((e) => console.error("[razorpay] could not cancel orphan subscription", subscription.id, e));
