@@ -4,6 +4,9 @@ import { Logo } from "@/components/layout/logo";
 import { PublicFooter } from "@/components/layout/public-shell";
 import { Button } from "@/components/ui/button";
 import { AuroraBackground } from "@/components/motion/aurora";
+import { HeroQuote } from "@/components/motion/hero-quote";
+import { HeroShapes } from "@/components/motion/hero-shapes";
+import { FlowTrack } from "@/components/marketing/flow-track";
 import { formatINR } from "@/lib/money";
 import { describeFeatures, describeLimits } from "@/lib/plans";
 import { createClient } from "@/server/db/server";
@@ -22,6 +25,7 @@ export default async function LandingPage() {
   return (
     <div className="relative min-h-dvh overflow-x-clip bg-white">
       <AuroraBackground grid className="h-[52rem]" />
+      <HeroShapes className="!h-[52rem]" />
       <header className="relative mx-auto flex max-w-6xl animate-fade-in items-center justify-between px-6 py-5">
         <Logo />
         <nav className="flex items-center gap-2">
@@ -33,24 +37,27 @@ export default async function LandingPage() {
       </header>
 
       <main className="relative">
-        <section className="stagger mx-auto max-w-6xl px-6 pb-20 pt-16 sm:pt-24">
-          <p className="text-sm font-medium text-brand-600">For interior, kitchen, furniture, solar and project businesses</p>
-          <h1 className="mt-3 max-w-3xl text-4xl font-semibold tracking-tight text-navy-900 sm:text-5xl">
-            Quotations to conversions. All in one place.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg text-ink-muted">
-            Replace spreadsheets, WhatsApp threads and manual registers with one system for customers, pricing,
-            approvals, quotations and payments.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Button asChild size="lg"><Link href="/signup" className="group">Start your free trial <ArrowRight className="transition-transform duration-200 group-hover:translate-x-0.5" /></Link></Button>
-            <Button asChild size="lg" variant="secondary"><Link href="/login">Sign in</Link></Button>
+        <section className="mx-auto grid max-w-6xl items-center gap-14 px-6 pb-20 pt-16 sm:pt-24 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
+          <div className="stagger">
+            <p className="text-sm font-medium text-brand-600">For interior, kitchen, furniture, solar and project businesses</p>
+            <h1 className="mt-3 max-w-3xl text-4xl font-semibold tracking-tight text-navy-900 sm:text-5xl">
+              Quotations to conversions. All in one place.
+            </h1>
+            <p className="mt-5 max-w-2xl text-lg text-ink-muted">
+              Replace spreadsheets, WhatsApp threads and manual registers with one system for customers, pricing,
+              approvals, quotations and payments.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Button asChild size="lg"><Link href="/signup" className="group">Start your free trial <ArrowRight className="transition-transform duration-200 group-hover:translate-x-0.5" /></Link></Button>
+              <Button asChild size="lg" variant="secondary"><Link href="/login">Sign in</Link></Button>
           </div>
           <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-muted">
             {["14-day trial", "No card required", "GST-ready"].map((t) => (
               <li key={t} className="flex items-center gap-1.5"><CheckCircle2 className="size-4 text-emerald-600" aria-hidden />{t}</li>
             ))}
           </ul>
+          </div>
+          <HeroQuote className="mx-auto w-full max-w-[26rem] px-4 sm:px-8 lg:px-0" />
         </section>
 
         <section className="border-t border-line bg-canvas">
@@ -64,6 +71,8 @@ export default async function LandingPage() {
             ))}
           </div>
         </section>
+
+        <FlowTrack />
 
         {paidPlans.length > 0 && (
           <section id="pricing" className="mx-auto max-w-6xl px-6 py-16">
