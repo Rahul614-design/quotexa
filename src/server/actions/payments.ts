@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { formatINR } from "@/lib/money";
 import { paymentLinkSchema, paymentSchema, voidPaymentSchema } from "@/lib/validation/payment";
 import { publicEnv } from "@/lib/env";
+import { toWhatsAppNumber } from "@/lib/whatsapp";
+import { canSendWhatsApp, sendAndRecordWhatsApp } from "@/server/services/whatsapp";
 import { authorize } from "@/server/auth/session";
 import { createAdminClient } from "@/server/db/admin";
 import { createClient } from "@/server/db/server";
@@ -58,8 +61,8 @@ export async function voidPayment(_prev: unknown, formData: FormData): Promise<A
   });
 }
 
-export async function createQuotationPaymentLink(_prev: unknown, formData: FormData): Promise<ActionResult<{ url: string; whatsappText: string; phone: string | null }>> {
-  return runAction(paymentLinkSchema, formToObject(formData), async ({ quotationId, amount }) => {
+export async function createQuotationPaymentLink(_prev: unknown, formData: FormData): Promise<ActionResult<{ url: string; whatsappText: string; phone: string | null; whatsappSent: boolean; whatsappNote: string | null }>> {
+  return runAction(paymentLinkSchema.extend({ whatsapp: z.literal("on").optional() }), formToObject(formData), async ({ quotationId, amount, whatsapp }) => {
     const ctx = await authorize("payments.manage");
     if (!isRazorpayConfigured()) throw new UserFacingError("Online payments are not set up yet. Add the Razorpay keys first.");
     const org = ctx.membership.organizationId;
@@ -88,7 +91,22 @@ export async function createQuotationPaymentLink(_prev: unknown, formData: FormD
     const row = data as { id: string; customer_id: string };
     await logActivity({ organizationId: org, actorId: ctx.user.id, entityType: "quotation", entityId: quotationId, action: "payment_link_created", metadata: { payment_id: row.id, amount } });
     refresh(quotationId, row.customer_id);
+    let whatsappSent = false;
+    let whatsappNote: string | null = null;
+    if (whatsapp) {
+      if (!(await canSendWhatsApp(org))) whatsappNote = "WhatsApp sending isn't available yet. Use the Share on WhatsApp button instead.";
+      else if (!c.phone) whatsappNote = "This customer has no phone number, so nothing was sent on WhatsApp.";
+      else {
+        try {
+          await sendAndRecordWhatsApp({ organizationId: org, actorId: ctx.user.id, quotationId, paymentId: row.id, phone: c.phone, template: "payment", bodyParams: [c.name, orgName, formatINR(amount), q.number, link.short_url] });
+          whatsappSent = true;
+        } catch (err) {
+          whatsappNote = err instanceof UserFacingError ? err.message : "WhatsApp couldn't send the message. Share the link yourself for now.";
+          if (!(err instanceof UserFacingError)) console.error("[payment-whatsapp-failed]", err);
+        }
+      }
+    }
     const whatsappText = `Hello ${c.name}, please use this secure link to pay ${formatINR(amount)} for quotation ${q.number}: ${link.short_url}\n\n${orgName}`;
-    return { ok: true, data: { url: link.short_url, whatsappText, phone: phone ? (phone.length === 10 ? `91${phone}` : phone) : null } };
+    return { ok: true, data: { url: link.short_url, whatsappText, phone: toWhatsAppNumber(c.phone), whatsappSent, whatsappNote } };
   });
 }

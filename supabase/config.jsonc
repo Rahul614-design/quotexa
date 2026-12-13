@@ -282,22 +282,23 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Quotexa's branded auth emails. The same files are pasted into the hosted
+      // project (Authentication > Emails > Templates); see docs/EMAIL.md.
+      "template": {
+        "confirmation": { "subject": "Confirm your email for Quotexa", "content_path": "./supabase/templates/confirmation.html" },
+        "recovery": { "subject": "Reset your Quotexa password", "content_path": "./supabase/templates/recovery.html" },
+        "email_change": { "subject": "Confirm your new email for Quotexa", "content_path": "./supabase/templates/email_change.html" },
+        "magic_link": { "subject": "Your Quotexa sign-in link", "content_path": "./supabase/templates/magic_link.html" },
+        "invite": { "subject": "You're invited to Quotexa", "content_path": "./supabase/templates/invite.html" }
+      },
 
-      // Uncomment to customize notification email template
-      // "notification": {
-      //   "password_changed": {
-      //     "enabled": true,
-      //     "subject": "Your password has been changed",
-      //     "content_path": "./supabase/templates/password_changed_notification.html"
-      //   }
-      // },
+      "notification": {
+        "password_changed": {
+          "enabled": true,
+          "subject": "Your Quotexa password was changed",
+          "content_path": "./supabase/templates/password_changed_notification.html"
+        }
+      },
     },
 
     "sms": {

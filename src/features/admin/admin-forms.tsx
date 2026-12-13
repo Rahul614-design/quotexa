@@ -46,7 +46,7 @@ export type AdminPlan = {
 const FEATURE_NAMES: Record<string, string> = {
   pdf_download: "PDF download", customer_portal: "Customer portal", advanced_pricing: "Pricing rules", approvals: "Approvals", follow_up_reminders: "Follow-up reminder emails",
   custom_branding: "Custom PDF colour", teams: "Teams (not built yet)", branches: "Branches (not built yet)", advanced_analytics: "Advanced reports", custom_roles: "Custom roles (not built yet)",
-  api_access: "API access (not built yet)", whatsapp: "WhatsApp API (not built yet)", priority_support: "Priority support",
+  api_access: "API access (not built yet)", whatsapp: "WhatsApp sending", priority_support: "Priority support",
 };
 
 export function PlanDialog({ plan }: { plan?: AdminPlan }) {
@@ -79,7 +79,7 @@ export function PlanDialog({ plan }: { plan?: AdminPlan }) {
           <fieldset className="grid gap-3 sm:grid-cols-4">
             <legend className="mb-1 text-sm font-medium">Limits (blank = unlimited)</legend>
             {PLAN_LIMITS.map((l) => (
-              <Field key={l.key} label={{ max_users: "Users", max_quotations_per_month: "Quotations / month", max_products: "Products", max_storage_mb: "Storage (MB)" }[l.key]!} htmlFor={`p-${l.key}`} error={e(`limit_${l.key}`)}>
+              <Field key={l.key} label={{ max_users: "Users", max_quotations_per_month: "Quotations / month", max_products: "Products", max_storage_mb: "Storage (MB)", max_whatsapp_per_month: "WhatsApp messages / month" }[l.key]!} htmlFor={`p-${l.key}`} error={e(`limit_${l.key}`)}>
                 <Input id={`p-${l.key}`} name={`limit_${l.key}`} inputMode="numeric" defaultValue={plan?.limits?.[l.key] ?? ""} />
               </Field>
             ))}

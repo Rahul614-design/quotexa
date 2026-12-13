@@ -17,7 +17,7 @@ Nothing here needs code changes.
 4. **Authentication → URL Configuration**:
    - Site URL: `https://<your-domain>` (or the Vercel URL)
    - Redirect URLs: `https://<your-domain>/auth/confirm`, `https://<your-domain>/auth/callback`, and `http://localhost:3000/**` for development.
-5. **Authentication → Emails → Templates**: change the link in these templates so the login stays on the server (more secure, works across devices):
+5. **Authentication → Emails → Templates**: paste the branded templates from `supabase/templates/` (see `docs/LAUNCH.md` step 4). They change the link so the login stays on the server (more secure, works across devices):
    - *Confirm signup*: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}`
    - *Reset password*: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
    - *Change email address*: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change`
@@ -56,7 +56,7 @@ Without `RESEND_API_KEY`, development prints emails (such as invitation links) t
 ## 4. Later phases
 
 - **Razorpay** (Phase 6 and 7): business account with KYC, test keys first. We will need the key id, key secret and a webhook secret.
-- **WhatsApp Business Cloud API** (Phase 5, optional): Meta Business account, verified phone number and approved message templates.
+- **WhatsApp Business Cloud API**: step-by-step in `docs/LAUNCH.md` (Meta app, number, three templates, webhook, four environment variables).
 
 ## Local development
 

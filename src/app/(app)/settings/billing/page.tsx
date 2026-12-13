@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CancelPlan, PlanPicker, type PlanCard } from "@/features/billing/plan-picker";
 import { daysUntil, formatDate } from "@/lib/dates";
 import { can } from "@/lib/permissions";
-import { describeFeatures, describeLimits, PLAN_LIMITS, SUBSCRIPTION_STATUS_LABELS } from "@/lib/plans";
+import { describeFeatures, describeLimits, LIMIT_NAMES, PLAN_LIMITS, SUBSCRIPTION_STATUS_LABELS } from "@/lib/plans";
 import { requirePagePermission } from "@/server/auth/session";
 import { createClient } from "@/server/db/server";
 import { isRazorpayConfigured } from "@/server/integrations/razorpay";
@@ -55,9 +55,10 @@ export default async function BillingPage() {
           <CardContent className="grid gap-3 text-sm">
             {PLAN_LIMITS.map((l) => {
               const limit = plan?.limits?.[l.key];
+              if (limit === 0) return null;
               const used = Number(u[l.usageKey] ?? 0);
               const pct = typeof limit === "number" && limit > 0 ? Math.min(100, (used * 100) / limit) : 0;
-              const name = { max_users: "Team members (incl. invites)", max_quotations_per_month: "Quotations this month", max_products: "Products", max_storage_mb: "Storage" }[l.key];
+              const name = LIMIT_NAMES[l.key];
               return (
                 <div key={l.key}>
                   <div className="flex justify-between"><span>{name}</span><span className="tabular text-ink-muted">{used.toLocaleString("en-IN")}{l.unit ? ` ${l.unit}` : ""} / {typeof limit === "number" ? `${limit.toLocaleString("en-IN")}${l.unit ? ` ${l.unit}` : ""}` : "unlimited"}</span></div>
