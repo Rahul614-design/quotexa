@@ -142,13 +142,16 @@
   @keyframes hero-enter {
     from { opacity: 0; transform: perspective(1400px) rotateX(18deg) rotateY(-28deg) translate3d(40px, 30px, -120px); }
   }
+  /* The light crosses in the first 80% of the cycle, then rests unseen. */
   @keyframes flow-travel-x {
-    from { left: 0%; }
-    to { left: 100%; }
+    0% { left: 0%; opacity: 1; }
+    80% { left: 100%; opacity: 1; }
+    80.1%, 100% { left: 100%; opacity: 0; }
   }
   @keyframes flow-travel-y {
-    from { top: 0%; }
-    to { top: 100%; }
+    0% { top: 0%; opacity: 1; }
+    80% { top: 100%; opacity: 1; }
+    80.1%, 100% { top: 100%; opacity: 0; }
   }
   @keyframes flow-node {
     0%, 4% { box-shadow: 0 0 0 0 rgb(59 130 246 / 0.5); background-color: var(--color-brand-600); color: #fff; transform: scale(1.08); }
@@ -341,7 +344,7 @@
   }
   .flow-node {
     animation: flow-node var(--flow-duration) linear infinite;
-    animation-delay: calc(var(--i) * var(--flow-duration) / 4);
+    animation-delay: calc(var(--i) * var(--flow-duration) * 0.2);
   }
   @media (max-width: 767px) {
     .flow-pulse {
