@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { Analytics } from "@vercel/analytics/next";
 import { NavProgress } from "@/components/motion/nav-progress";
 import { Ripple } from "@/components/motion/ripple";
 import "./globals.css";
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Suspense fallback={null}><NavProgress /></Suspense>
         <Ripple />
         {children}
+        <Analytics />
       </body>
     </html>
   );
