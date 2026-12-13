@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BadgeIndianRupee, CheckCircle2, FileText, ShieldCheck, Users } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
+import { PublicFooter } from "@/components/layout/public-shell";
 import { Button } from "@/components/ui/button";
 import { AuroraBackground } from "@/components/motion/aurora";
 import { formatINR } from "@/lib/money";
@@ -25,6 +26,7 @@ export default async function LandingPage() {
         <Logo />
         <nav className="flex items-center gap-2">
           <Button asChild variant="ghost" className="hidden sm:inline-flex"><Link href="#pricing">Pricing</Link></Button>
+          <Button asChild variant="ghost" className="hidden sm:inline-flex"><Link href="/help">Help</Link></Button>
           <Button asChild variant="ghost"><Link href="/login">Sign in</Link></Button>
           <Button asChild><Link href="/signup">Start free trial</Link></Button>
         </nav>
@@ -88,7 +90,7 @@ export default async function LandingPage() {
         )}
       </main>
 
-      <footer className="relative mx-auto max-w-6xl px-6 py-8 text-sm text-ink-subtle">© {new Date().getFullYear()} Quotexa</footer>
+      <PublicFooter />
     </div>
   );
 }

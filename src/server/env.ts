@@ -20,7 +20,26 @@ export const serverEnv = {
     return process.env.RESEND_API_KEY;
   },
   get emailFrom() {
-    return process.env.EMAIL_FROM ?? "Quotexa <no-reply@quotexa.app>";
+    return process.env.EMAIL_FROM ?? "Quotexa <no-reply@mail.quotexa.in>";
+  },
+  get whatsappAccessToken() {
+    return process.env.WHATSAPP_ACCESS_TOKEN;
+  },
+  get whatsappPhoneNumberId() {
+    return process.env.WHATSAPP_PHONE_NUMBER_ID;
+  },
+  get whatsappAppSecret() {
+    return process.env.WHATSAPP_APP_SECRET;
+  },
+  get whatsappVerifyToken() {
+    return process.env.WHATSAPP_VERIFY_TOKEN;
+  },
+  get whatsappApiVersion() {
+    const v = process.env.WHATSAPP_API_VERSION;
+    return v && /^v\d+\.\d+$/.test(v) ? v : "v24.0";
+  },
+  get whatsappTemplateLang() {
+    return process.env.WHATSAPP_TEMPLATE_LANG || "en";
   },
   get razorpayKeyId() {
     return process.env.RAZORPAY_KEY_ID;

@@ -1,4 +1,4 @@
-import { BarChart3, Building2, CreditCard, CalendarClock, IndianRupee, Contact, FileText, LayoutDashboard, Package, Percent, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Building2, CreditCard, CalendarClock, IndianRupee, Contact, FileText, LayoutDashboard, LifeBuoy, Package, Percent, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; permission?: Permission };
@@ -39,6 +39,7 @@ export const NAV: NavGroup[] = [
       { href: "/settings/billing", label: "Plan and billing", icon: CreditCard, permission: "org.update" },
     ],
   },
+  { label: "Support", items: [{ href: "/help", label: "Help centre", icon: LifeBuoy }] },
 ];
 
 export const ROUTE_LABELS: Record<string, string> = {

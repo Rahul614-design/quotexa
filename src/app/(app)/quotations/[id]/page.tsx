@@ -22,8 +22,12 @@ import { isEmailConfigured } from "@/server/integrations/email";
 import { isRazorpayConfigured } from "@/server/integrations/razorpay";
 import { PaymentLinkButton, RecordPayment, VoidPayment } from "@/features/payments/payment-ui";
 import { listActiveMembers } from "@/server/services/members";
+import { canSendWhatsApp, latestWhatsAppMessage } from "@/server/services/whatsapp";
 
 export const metadata: Metadata = { title: "Quotation" };
+
+const WHATSAPP_KIND: Record<string, string> = { quotation: "quotation", reminder: "reminder", payment: "payment link" };
+const WHATSAPP_STATUS: Record<string, string> = { accepted: "sent", sent: "sent", delivered: "delivered", read: "read by the customer", failed: "failed" };
 
 export default async function QuotationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -40,7 +44,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
     listActiveMembers(org),
   ]);
   if (!q) notFound();
-  const [approvals, history, links, responses, followUps, rulesCount, payments] = await Promise.all([
+  const [approvals, history, links, responses, followUps, rulesCount, payments, whatsappReady, lastWhatsApp] = await Promise.all([
     supabase.from("approval_requests").select("id, level, approver_role, status, rule_snapshot, decided_by, decided_at, comment, quotation_version").eq("organization_id", org).eq("quotation_id", id).order("quotation_version", { ascending: false }).order("level"),
     supabase.from("approval_history").select("id, action, actor_id, comment, created_at").eq("organization_id", org).eq("quotation_id", id).order("created_at", { ascending: false }).limit(30),
     supabase.from("customer_portal_tokens").select("id, created_at, expires_at, revoked_at, view_count, last_viewed_at").eq("organization_id", org).eq("quotation_id", id).is("revoked_at", null).gt("expires_at", nowIso()),
@@ -48,6 +52,8 @@ export default async function QuotationPage({ params, searchParams }: { params: 
     supabase.from("follow_ups").select("id, type, due_at, notes, status, assigned_to, outcome").eq("organization_id", org).eq("quotation_id", id).order("due_at", { ascending: false }),
     supabase.from("approval_rules").select("id", { count: "exact", head: true }).eq("organization_id", org).eq("is_active", true),
     supabase.from("payments").select("id, amount, paid_at, mode, reference, status, receipt_number, is_advance, razorpay_payment_link_url, void_reason").eq("organization_id", org).eq("quotation_id", id).order("created_at", { ascending: false }),
+    canSendWhatsApp(org),
+    latestWhatsAppMessage(org, id),
   ]);
   const names = new Map(members.map((m) => [m.id, m.name]));
   const c = q.customer as { id: string; name: string; company_name: string | null; email: string | null; phone: string | null; gstin: string | null } | null;
@@ -103,7 +109,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
       <PageHeader
         title={`${q.number}`}
         description={`${q.title} · ${c?.company_name || c?.name || ""}`}
-        actions={<QuotationActions id={q.id} status={q.status} canEdit={canEdit} canCreate={can(membership.role, "quotations.create")} approvalPending={q.approval_state === "pending"} hasRules={(rulesCount.count ?? 0) > 0} hasEmail={Boolean(c?.email)} emailReady={isEmailConfigured()} hasLink={Boolean(link)} />}
+        actions={<QuotationActions id={q.id} status={q.status} canEdit={canEdit} canCreate={can(membership.role, "quotations.create")} approvalPending={q.approval_state === "pending"} hasRules={(rulesCount.count ?? 0) > 0} hasEmail={Boolean(c?.email)} emailReady={isEmailConfigured()} hasLink={Boolean(link)} hasPhone={Boolean(c?.phone)} whatsappReady={whatsappReady} />}
       />
       <div className="mb-6 flex flex-wrap items-center gap-3 text-sm text-ink-muted">
         <QuotationStatusBadge status={q.status} />
@@ -223,6 +229,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
               {row("Owner", names.get(q.owner_id) ?? "Former member")}
               {q.sent_at && row("Sent", formatDateTime(q.sent_at))}
               {q.accepted_at && row("Accepted", formatDateTime(q.accepted_at))}
+              {lastWhatsApp && <p className="text-xs text-ink-muted">WhatsApp {WHATSAPP_KIND[lastWhatsApp.template] ?? "message"} {WHATSAPP_STATUS[lastWhatsApp.status] ?? lastWhatsApp.status} · {formatDateTime(lastWhatsApp.updated_at)}{lastWhatsApp.status === "failed" && lastWhatsApp.error ? ` (${lastWhatsApp.error})` : ""}</p>}
               {link ? <p className="text-xs text-ink-muted">Customer link active · opened {link.view_count} time{link.view_count === 1 ? "" : "s"}{link.last_viewed_at ? `, last ${formatDateTime(link.last_viewed_at)}` : ""}</p> : (q.status === "sent" || q.status === "viewed") && <p className="text-xs text-ink-muted">No active customer link. Use “Send again” to create one.</p>}
             </CardContent>
           </Card>
@@ -239,7 +246,7 @@ export default async function QuotationPage({ params, searchParams }: { params: 
                 {canPay && payable && balance.gt(0) && (
                   <div className="flex flex-wrap gap-2">
                     <RecordPayment quotationId={q.id} balance={balance.toFixed(2)} today={todayLocal()} />
-                    {isRazorpayConfigured() && balance.minus(openLinks).gt(0) && <PaymentLinkButton quotationId={q.id} balance={balance.minus(openLinks).toFixed(2)} />}
+                    {isRazorpayConfigured() && balance.minus(openLinks).gt(0) && <PaymentLinkButton quotationId={q.id} balance={balance.minus(openLinks).toFixed(2)} whatsappReady={whatsappReady} hasPhone={Boolean(c?.phone)} />}
                   </div>
                 )}
                 {pays.length > 0 && (

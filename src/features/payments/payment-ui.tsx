@@ -48,7 +48,7 @@ export function RecordPayment({ quotationId, balance, today }: { quotationId: st
   );
 }
 
-export function PaymentLinkButton({ quotationId, balance }: { quotationId: string; balance: string }) {
+export function PaymentLinkButton({ quotationId, balance, whatsappReady = false, hasPhone = false }: { quotationId: string; balance: string; whatsappReady?: boolean; hasPhone?: boolean }) {
   const [state, action, , actionOnReset] = useFormAction(createQuotationPaymentLink, null);
   const [copied, setCopied] = useState(false);
   const data = state?.ok ? state.data : null;
@@ -63,11 +63,19 @@ export function PaymentLinkButton({ quotationId, balance }: { quotationId: strin
             <Field label="Amount (₹)" htmlFor="link-amount" error={e("amount")} hint="Ask for an advance or the full balance.">
               <Input id="link-amount" name="amount" inputMode="decimal" defaultValue={balance} required aria-invalid={e("amount") ? true : undefined} />
             </Field>
+            {whatsappReady && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="whatsapp" defaultChecked={hasPhone} disabled={!hasPhone} className="mt-0.5 size-4 accent-brand-600" />
+                <span>Send the link to the customer on WhatsApp{!hasPhone ? " (no phone number on file)" : ""}</span>
+              </label>
+            )}
             {state && !state.ok && <FormMessage state={state} />}
             <div className="flex justify-end"><SubmitButton pendingLabel="Creating…">Create link</SubmitButton></div>
           </form>
         ) : (
           <div className="grid gap-3">
+            {data.whatsappSent && <p className="text-sm text-emerald-700">Sent to the customer on WhatsApp.</p>}
+            {data.whatsappNote && <p className="text-sm text-amber-700">{data.whatsappNote}</p>}
             <div className="flex gap-2">
               <input readOnly value={data.url} className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 font-mono text-xs" aria-label="Payment link" onFocus={(ev) => ev.target.select()} />
               <Button type="button" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(data.url); setCopied(true); }}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</Button>

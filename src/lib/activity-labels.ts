@@ -8,6 +8,7 @@ const LABELS: Record<string, Record<string, string>> = {
     accepted: "Accepted by customer", rejected: "Rejected by customer", cancelled: "Quotation cancelled", expired: "Quotation expired",
     comment: "Customer commented", change_request: "Customer requested changes", deleted: "Draft deleted", link_created: "New customer link created", link_revoked: "Customer link turned off", approval_step: "Approval level passed",
     payment_recorded: "Payment recorded", payment_voided: "Payment voided", payment_link_created: "Payment link created", payment_link_cancelled: "Payment link cancelled", payment_received_online: "Online payment received",
+    whatsapp_quotation: "Sent on WhatsApp", whatsapp_reminder: "WhatsApp reminder sent", whatsapp_payment: "Payment link sent on WhatsApp", whatsapp_reply: "Customer replied on WhatsApp", whatsapp_failed: "WhatsApp message not delivered",
   },
   payment: { recorded: "Payment recorded", voided: "Payment voided", link_created: "Payment link created", captured: "Online payment received" },
   follow_up: { created: "Follow-up scheduled", completed: "Follow-up completed", updated: "Follow-up updated", cancelled: "Follow-up cancelled" },

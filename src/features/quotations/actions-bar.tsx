@@ -8,10 +8,10 @@ import { FormMessage, SubmitButton, useFormAction } from "@/components/forms/for
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { changeQuotationStatus, deleteDraftQuotation, duplicateQuotation } from "@/server/actions/quotations";
-import { RevokeLinks, SendQuotation, SubmitForApproval } from "./share-panel";
+import { RemindOnWhatsApp, RevokeLinks, SendQuotation, SubmitForApproval } from "./share-panel";
 
-export function QuotationActions({ id, status, canEdit, canCreate, approvalPending, hasRules, hasEmail, emailReady, hasLink }: {
-  id: string; status: string; canEdit: boolean; canCreate: boolean; approvalPending: boolean; hasRules: boolean; hasEmail: boolean; emailReady: boolean; hasLink: boolean;
+export function QuotationActions({ id, status, canEdit, canCreate, approvalPending, hasRules, hasEmail, emailReady, hasLink, hasPhone = false, whatsappReady = false }: {
+  id: string; status: string; canEdit: boolean; canCreate: boolean; approvalPending: boolean; hasRules: boolean; hasEmail: boolean; emailReady: boolean; hasLink: boolean; hasPhone?: boolean; whatsappReady?: boolean;
 }) {
   const [dupState, dup, , dupOnReset] = useFormAction(duplicateQuotation, null);
   const editable = ["draft", "pending_approval", "approved", "sent", "viewed"].includes(status);
@@ -31,8 +31,9 @@ export function QuotationActions({ id, status, canEdit, canCreate, approvalPendi
         {/* One element in one place: when sending turns a draft into "sent", the
             dialog must stay mounted so it can show the new customer link. */}
         {canEdit && (((status === "draft" || status === "approved") && !approvalPending) || status === "sent" || status === "viewed") && (
-          <SendQuotation id={id} label={status === "sent" || status === "viewed" ? "Send again" : "Send"} hasEmail={hasEmail} emailReady={emailReady} />
+          <SendQuotation id={id} label={status === "sent" || status === "viewed" ? "Send again" : "Send"} hasEmail={hasEmail} emailReady={emailReady} hasPhone={hasPhone} whatsappReady={whatsappReady} />
         )}
+        {canEdit && whatsappReady && hasPhone && (status === "sent" || status === "viewed") && <RemindOnWhatsApp id={id} />}
         {canEdit && hasLink && <RevokeLinks id={id} />}
         {canEdit && open && (
           <>

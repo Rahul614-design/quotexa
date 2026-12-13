@@ -104,6 +104,15 @@
   3. Razorpay Dashboard > Account & Settings > Webhooks > Add new webhook: URL `https://quotexa.in/api/webhooks/razorpay`, a secret of your choice, and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`, `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `subscription.resumed`.
   4. Vercel > quotexa > Settings > Environment Variables (Production), type Secret: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. Then redeploy.
 
-## Phase 8: next
+## Phase 8: Launch readiness (code done; account setup in docs/LAUNCH.md)
 
-Hardening and launch: WhatsApp Cloud API, Resend domain and email templates, security review, performance, help pages.
+- WhatsApp Cloud API, from one Quotexa number: tick "Send it on WhatsApp" when sending a quotation or creating a payment link, and "WhatsApp reminder" on sent quotations (sends a fresh link). Three Utility templates (`quotexa_quotation`, `quotexa_quotation_reminder`, `quotexa_payment_request`; exact text in docs/LAUNCH.md). Delivery status (sent, delivered, read, failed) shows on the quotation page; failures and customer replies arrive as notifications to the sender. Without the WhatsApp variables, the old "Share on WhatsApp" button is used.
+- Plan feature `whatsapp` (Professional, Business) and new limit `max_whatsapp_per_month` (Starter 0, Professional 300, Business 2,000; editable in /admin/plans; shown on Plan and billing). Each person can send 60 an hour.
+- Email: default sender `no-reply@mail.quotexa.in`; branded Supabase auth emails in `supabase/templates/` (confirm signup, reset password, change email, magic link, invite, password changed), also wired into `supabase/config.jsonc` for local development.
+- Daily job: no code change; needs `CRON_SECRET` in Vercel.
+- Security review (docs/SECURITY.md): Content-Security-Policy added; everything else checked and listed.
+- Help centre at /help (10 articles), and Contact, Terms of service, Privacy policy, Cancellation and refunds pages linked from the footer (Razorpay and Meta need them). Help centre in the app sidebar.
+- System health in /admin shows WhatsApp.
+- Database changes: migration `20261214000100_whatsapp.sql` adds `whatsapp_messages` (server only), `use_whatsapp_quota()`, `refund_whatsapp_quota()`, WhatsApp usage in `org_usage()`, and the monthly allowance on existing plans.
+- Configuration: see docs/LAUNCH.md (CRON_SECRET, support mailbox, Resend + DNS, Supabase SMTP + templates, Meta/WhatsApp, Razorpay).
+- Tests: 144 in total, including 8 unit and 4 database tests for WhatsApp.

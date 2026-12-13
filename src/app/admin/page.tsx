@@ -10,6 +10,7 @@ import { requirePlatformAdmin } from "@/server/auth/platform-admin";
 import { createAdminClient } from "@/server/db/admin";
 import { isEmailConfigured } from "@/server/integrations/email";
 import { isRazorpayConfigured } from "@/server/integrations/razorpay";
+import { isWhatsAppConfigured } from "@/server/integrations/whatsapp";
 
 export const metadata = { title: "Overview" };
 
@@ -31,6 +32,7 @@ export default async function AdminHome() {
     { name: "Database", ok: !db.error, detail: db.error ? db.error.message : "Connected" },
     { name: "Email (Resend)", ok: isEmailConfigured(), detail: isEmailConfigured() ? "RESEND_API_KEY set" : "RESEND_API_KEY missing: invitations and reminders can't be emailed" },
     { name: "Razorpay", ok: isRazorpayConfigured(), detail: isRazorpayConfigured() ? "Keys and webhook secret set" : "Not set up: payment links and paid plans are off" },
+    { name: "WhatsApp", ok: isWhatsAppConfigured() && Boolean(process.env.WHATSAPP_APP_SECRET), detail: !isWhatsAppConfigured() ? "Not set up: users share quotes with their own WhatsApp instead" : process.env.WHATSAPP_APP_SECRET ? "Number, token and webhook secret set" : "WHATSAPP_APP_SECRET missing: delivery updates and replies are ignored" },
     { name: "Daily job", ok: Boolean(process.env.CRON_SECRET), detail: process.env.CRON_SECRET ? "CRON_SECRET set" : "CRON_SECRET missing: quotations and trials won't expire automatically" },
     { name: "Webhooks (7 days)", ok: Number(s.webhook_errors_7d) === 0, detail: `${s.webhooks_7d} received, ${s.webhook_errors_7d} failed` },
   ];
