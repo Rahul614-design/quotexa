@@ -81,10 +81,50 @@ export function toPaise(amount: string | number): number {
   return Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
 }
 
+type RazorpayPlan = { id: string; period: string; interval: number; item: { amount: number; currency: string } };
+
+/** Fetches a Razorpay plan, or null when it does not exist (deleted, or made with other keys). */
+export async function fetchPlan(id: string): Promise<RazorpayPlan | null> {
+  try {
+    return await razorpayRequest<RazorpayPlan>(`/plans/${encodeURIComponent(id)}`);
+  } catch (e) {
+    console.warn("[razorpay] plan lookup failed", id, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+export async function createPlan(input: { name: string; yearly: boolean; amountPaise: number; quotexaPlanId: string }) {
+  return razorpayRequest<RazorpayPlan>("/plans", {
+    method: "POST",
+    body: {
+      period: input.yearly ? "yearly" : "monthly",
+      interval: 1,
+      item: { name: `Quotexa ${input.name} (${input.yearly ? "yearly" : "monthly"})`.slice(0, 100), amount: input.amountPaise, currency: "INR" },
+      notes: { quotexa_plan_id: input.quotexaPlanId },
+    },
+  });
+}
+
 /**
- * Subscriptions. Each paid plan needs a Razorpay plan per billing cycle, created in
- * Razorpay Dashboard > Subscriptions > Plans and pasted into the plan in /admin/plans.
+ * Returns a Razorpay plan id that charges exactly this price for this cycle.
+ * Reuses the saved id when it still matches; otherwise (no id yet, or the price
+ * was changed in /admin/plans) creates a new Razorpay plan. Razorpay plans can't
+ * be edited, so a price change always means a new plan; existing subscribers
+ * stay on their old price.
  */
+export async function ensurePlan(input: { savedId: string | null; name: string; yearly: boolean; amountPaise: number; quotexaPlanId: string }): Promise<{ id: string; created: boolean }> {
+  if (input.savedId) {
+    const existing = await fetchPlan(input.savedId);
+    const period = input.yearly ? "yearly" : "monthly";
+    if (existing && existing.item.amount === input.amountPaise && existing.item.currency === "INR" && existing.period === period && existing.interval === 1) {
+      return { id: existing.id, created: false };
+    }
+  }
+  const plan = await createPlan(input);
+  return { id: plan.id, created: true };
+}
+
+/** Subscriptions: one Razorpay subscription per organization, on the Razorpay plan for its chosen cycle. */
 export async function createSubscription(input: { razorpayPlanId: string; yearly: boolean; organizationId: string; planId: string }) {
   return razorpayRequest<{ id: string; short_url: string; status: string }>("/subscriptions", {
     method: "POST",

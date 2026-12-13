@@ -3,6 +3,9 @@ import { ArrowRight, BadgeIndianRupee, CheckCircle2, FileText, ShieldCheck, User
 import { Logo } from "@/components/layout/logo";
 import { Button } from "@/components/ui/button";
 import { AuroraBackground } from "@/components/motion/aurora";
+import { formatINR } from "@/lib/money";
+import { describeFeatures, describeLimits } from "@/lib/plans";
+import { createClient } from "@/server/db/server";
 
 const features = [
   { icon: FileText, title: "Professional quotations", body: "Branded PDF quotations with GST, discounts and charges calculated exactly." },
@@ -11,13 +14,17 @@ const features = [
   { icon: BadgeIndianRupee, title: "From quote to payment", body: "Customers accept online; you track advances, part-payments and balances." },
 ];
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const supabase = await createClient();
+  const { data: plans } = await supabase.from("subscription_plans").select("id, name, description, price_monthly, price_yearly, limits, features").eq("is_public", true).is("archived_at", null).order("sort_order");
+  const paidPlans = (plans ?? []).filter((p) => Number(p.price_monthly) > 0);
   return (
     <div className="relative min-h-dvh overflow-x-clip bg-white">
       <AuroraBackground grid className="h-[52rem]" />
       <header className="relative mx-auto flex max-w-6xl animate-fade-in items-center justify-between px-6 py-5">
         <Logo />
         <nav className="flex items-center gap-2">
+          <Button asChild variant="ghost" className="hidden sm:inline-flex"><Link href="#pricing">Pricing</Link></Button>
           <Button asChild variant="ghost"><Link href="/login">Sign in</Link></Button>
           <Button asChild><Link href="/signup">Start free trial</Link></Button>
         </nav>
@@ -55,6 +62,30 @@ export default function LandingPage() {
             ))}
           </div>
         </section>
+
+        {paidPlans.length > 0 && (
+          <section id="pricing" className="mx-auto max-w-6xl px-6 py-16">
+            <h2 className="text-2xl font-semibold tracking-tight text-navy-900">Simple pricing</h2>
+            <p className="mt-2 text-ink-muted">Try everything free for 14 days. Then pick the plan that fits. Pay yearly and get 2 months free.</p>
+            <div className="mt-8 grid gap-4 lg:grid-cols-3">
+              {paidPlans.map((p) => (
+                <div key={p.id} className="reveal flex flex-col gap-4 rounded-card border border-line bg-white p-5">
+                  <div>
+                    <h3 className="text-lg font-semibold text-navy-900">{p.name}</h3>
+                    {p.description && <p className="mt-1 text-sm text-ink-muted">{p.description}</p>}
+                  </div>
+                  <p className="tabular text-2xl font-semibold text-navy-900">{formatINR(Number(p.price_monthly))}<span className="text-sm font-normal text-ink-muted"> / month</span></p>
+                  {Number(p.price_yearly) > 0 && <p className="-mt-3 text-sm text-ink-muted">or {formatINR(Number(p.price_yearly))} / year</p>}
+                  <ul className="grid gap-1.5 text-sm">
+                    {[...describeLimits(p.limits as Record<string, unknown>), ...describeFeatures(p.features as Record<string, unknown>)].map((f) => <li key={f} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />{f}</li>)}
+                  </ul>
+                  <Button asChild className="mt-auto" variant="secondary"><Link href="/signup">Start free trial</Link></Button>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-xs text-ink-subtle">Prices include GST where applicable. Payments are handled securely by Razorpay.</p>
+          </section>
+        )}
       </main>
 
       <footer className="relative mx-auto max-w-6xl px-6 py-8 text-sm text-ink-subtle">© {new Date().getFullYear()} Quotexa</footer>

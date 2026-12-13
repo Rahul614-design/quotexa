@@ -82,4 +82,25 @@ d("quotations", () => {
     const err = await pgError(() => asUser(null, (q) => q("select * from public.save_quotation($1, $2, $3)", [small, other, JSON.stringify(payload({ customer_id: cust, owner_id: other }))]), { role: "service_role" }));
     expect(err?.message).toMatch(/allows 50 quotations a month/);
   });
+
+  it("pauses creating and sending once the trial or plan has ended, and resumes on a paid plan", async () => {
+    const other = (await createUser()).id;
+    const ended = await createOrg(other, "Ended Co");
+    const [{ id: cust }] = await admin<{ id: string }>(`insert into public.customers (organization_id, name, created_by) values ($1, 'X', $2) returning id`, [ended, other]);
+    const saveFor = (p: Record<string, unknown>) =>
+      asUser(null, async (q) => (await q<Saved>("select * from public.save_quotation($1, $2, $3)", [ended, other, JSON.stringify(p)]))[0], { role: "service_role", commit: true });
+    const send = (id: string) => asUser(null, (q) => q("select public.transition_quotation($1, $2, $3, 'sent', null)", [ended, id, other]), { role: "service_role", commit: true });
+    const draft = await saveFor(payload({ customer_id: cust, owner_id: other }));
+
+    await admin(`update public.organization_subscriptions set trial_ends_at = now() - interval '1 minute' where organization_id = $1`, [ended]);
+    const createErr = await pgError(() => saveFor(payload({ customer_id: cust, owner_id: other })));
+    expect(createErr).toMatchObject({ message: expect.stringMatching(/trial or plan has ended/) });
+    expect((await pgError(() => send(draft.id)))?.message).toMatch(/trial or plan has ended/);
+    // Editing an existing draft still works, so nothing is lost.
+    await saveFor(payload({ id: draft.id, lock_version: draft.lock_version, customer_id: cust, owner_id: other, title: "Edited" }));
+
+    await admin(`update public.organization_subscriptions set status = 'active', trial_ends_at = null where organization_id = $1`, [ended]);
+    await send(draft.id);
+    await saveFor(payload({ customer_id: cust, owner_id: other }));
+  });
 });
